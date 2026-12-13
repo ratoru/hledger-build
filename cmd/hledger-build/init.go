@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -24,8 +25,9 @@ const defaultToml = `# hledger-build.toml
 
 # --- Optional settings (showing defaults) ---
 # hledger_binary = "hledger"
-# equity_query = "assets|liabilities|debts"
+# main_journal = "main.journal"
 # jobs = 0                    # 0 = runtime.NumCPU()
+# checks = []                 # extra hledger checks, eg ["ordereddates", "recentassertions"]
 
 # --- Optional directory name overrides (showing defaults) ---
 # [directories]
@@ -35,67 +37,93 @@ const defaultToml = `# hledger-build.toml
 # cleaned = "cleaned"
 # journal = "journal"
 # build = ".build"
-# prices = "sources/prices"
+# prices = "prices"
 # manual = "_manual"
 
-# --- Built-in Reports ---
-# Standard hledger reports generated for each year. All enabled by default.
-# Only add this section to customise args or disable specific reports.
-# [reports]
-# transactions     = { args = ["print"] }
-# accounts         = { args = ["accounts"] }
-# income_statement = { args = ["is", "--flat", "--no-elide", "--cost"] }
-# balance_sheet    = { args = ["balancesheet", "--no-elide"] }
-# cashflow         = { args = ["cashflow", "not:desc:(opening balances)", "--no-elide"] }
-# unknown          = { args = ["print", "unknown"] }
-# budget           = { enabled = false, args = ["bal", "--budget", "--monthly", "--no-elide"] }
+# --- Reports ---
+# Everything is generated from main.journal into reports/. Open
+# reports/index.html to browse them.
 #
-# The budget report is disabled by default; enable it when you have periodic
-# transaction rules ("~ monthly ...") defined in your _manual journals.
-# Use --budget=DESCPAT (e.g. "--budget=monthly") to select a subset of rules.
+# Each dashboard is one HTML page made by 'hledger run'. A section is an
+# hledger command line without the leading "hledger"; add --chart to draw it.
+# Year dashboards ({year}.html) get -p {year} automatically.
 #
-# Monthly financial metrics (daily spending, savings rate, net worth, FIRE#).
-# Enabled by default. Set your age to unlock AAW/PAW wealth benchmarks.
+# [reports.year]
+# enabled  = true
+# sections = [
+#   ["incomestatement", "--monthly", "--row-total", "--cost", "--chart=net"],
+#   ["balance", "type:X", "--depth", "2", "--sort-amount", "--cost", "--chart"],
+#   ["balancesheet", "--monthly", "--market", "--infer-market-prices", "--chart=net"],
+#   ["cashflow", "--monthly", "--chart=net"],
+#   ["holdings", "--chart"],
+#   ["transactions", "unknown"],
+# ]
+#
+# [reports.overview]           # overview.html, across all years
+# enabled  = true
+# sections = [
+#   ["balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"],
+#   ["incomestatement", "--yearly", "--cost", "--chart=net"],
+#   ["holdings", "--chart"],
+# ]
+# A section can be any hledger report, eg investment returns (IRR and TWR) for
+# a pension valued against equity:unrealized_pnl (see the investments guide):
+#   ["roi", "--investment", "acct:assets:pension", "--pnl", "acct:equity:unrealized_pnl", "-Y"],
+#
+# Plain-text journals per year, handy for reviewing changes with git diff:
+# [reports.transactions]       # {year}-all.journal
+# args = ["print"]
+# [reports.unknown]            # {year}-unknown.journal
+# args = ["print", "unknown"]
+#
+# Budget vs actual, added to the year dashboard. Enable it once you have
+# periodic transaction rules ("~ monthly ...") in your _manual journals.
+# [reports.budget]
+# enabled = false
+# args    = ["balance", "--budget", "--monthly", "--no-elide"]
+#
+# Monthly financial metrics ({year}-metrics.html): daily spending, savings
+# rate, net worth, runway, FIRE number. Set your age to unlock AAW/PAW.
 # [reports.metrics]
 # enabled     = true
 # fire_factor = 25          # FIRE multiplier (default 25 = 4% rule)
 # age         = 0           # Set your age to enable AAW/PAW wealth benchmarks (0 = skip)
-# currency    = ""          # e.g. "USD" to convert all values via --value=end
+# currency    = ""          # eg "USD" to express everything in USD (default: the main commodity)
 # [reports.metrics.accounts]
-# exclude_expenses = ["expenses:taxes"]   # income taxes excluded from daily avg
-# exclude_revenue  = ["revenue:gift"]     # windfalls excluded from daily avg
-# cash_assets      = "assets:cash"        # liquid account for short runway
+# exclude_expenses = ["expenses:taxes"]           # pay deductions, excluded from daily avg
+# exclude_revenue  = ["revenue:gift", "type:G"]   # windfalls and capital gains
+# cash_assets      = "assets:cash"                # liquid account for short runway
 
 # --- Custom Reports ---
-# Investment ROI: uncomment and adjust the account queries to match your setup.
-# Record contributions to assets:pension:* (or similar) and periodic valuations
-# against equity:unrealized_pnl, then rebuild to get IRR and TWR.
-# See the docs for a full walkthrough.
+# A custom report runs a command and saves its output in reports/ (or, with
+# a leading "./", anywhere in the project). It is rebuilt whenever your data
+# changes. For an hledger report, adding a section to a dashboard is usually
+# simpler; a custom report is for other programs, or a plain-text file.
+# If main.journal includes the output (a generated journal, eg mortgage
+# interest), it is built before every other report.
 #
 # [[custom_reports]]
-# name   = "investments"
-# output = "investments.txt"
-# script = "hledger"
-# years  = "all"
-# args   = [
-#   "roi",
-#   "-f", "all.journal",
-#   "--investment", "acct:assets:pension",
-#   "--pnl", "acct:equity:unrealized_pnl",
-#   "-Y",
-# ]
+# name   = "mortgage-interest"
+# output = "mortgage-interest.journal"
+# script = "./mortgage-interest.sh"   # "hledger" means the hledger binary
+# args   = []
 `
+
+// agentsMD is AGENTS.md: instructions for AI coding agents working in the project.
+//
+//go:embed agents.md.tmpl
+var agentsMD string
 
 // accountsJournal is the content of accounts.journal written at the project root.
 const accountsJournal = `; accounts.journal – account declarations.
-; Docs: https://hledger.org/1.51/hledger.html#account-directive
+; Docs: https://hledger.org/hledger.html#account-directive
 ;
 ; These directives declare your chart of accounts. They enable:
 ;   - balancesheet, incomestatement, cashflow reports (via type: tags)
 ;   - consistent display order in all reports
 ;   - strict-mode validation (-s/--strict) to catch mis-spelled account names
 ;
-; Include this file in every year journal alongside commodities.journal.
+; main.journal includes this file.
 ; Subaccounts inherit their parent's type, so you only need type: on parents.
 ;
 ; Adjust account names to match your setup and add subaccounts as needed.
@@ -115,8 +143,7 @@ account assets:cash                 ; type: C
 account assets:cash:venmo
 account assets:cash:wallet
 
-account assets:bank:checking        ; type: C
-account assets:bank:checking:bank
+account assets:mybank:checking      ; type: C
 
 ; Money owed to me
 account assets:receivables
@@ -127,12 +154,13 @@ account liabilities:credit-cards:chase
 ; Money you owe others
 account liabilities:payables
 
-account equity:opening/closing balances
+account equity:opening balances
 account equity:adjustments
 
-account revenue:salary:company
+account revenue:salary
 account revenue:investments:dividends
-account revenue:investments:capital-gains
+; Gain (G): hledger posts the capital gains it calculates for lot sales here.
+account revenue:investments:capital-gains   ; type: G
 account revenue:gifts
 account revenue:rewards
 
@@ -199,11 +227,10 @@ account expenses:fees:financial:credit-card
 
 // commoditiesJournal is the content of commodities.journal written at the project root.
 const commoditiesJournal = `; commodities.journal – commodity format declarations.
-; Docs: https://hledger.org/1.51/hledger.html#commodity-directive
+; Docs: https://hledger.org/hledger.html#commodity-directive
 ;
 ; These directives tell hledger the canonical display format for each commodity.
-; Include this file in every year journal to ensure consistent formatting
-; regardless of which transactions hledger encounters first.
+; main.journal includes this file, so formatting is consistent everywhere.
 ;
 ; Adjust the format and add more commodities or assets as needed.
 
@@ -213,7 +240,11 @@ commodity 1,000.00 USD
 ; Uncomment and adjust for other currencies or assets you track:
 ; commodity £1_000.00
 ; commodity 1.000,00 EUR
-; commodity AAPL 1.0000
+
+; Stocks and funds: the lots tag turns on lot tracking, so hledger records
+; each purchase's cost basis and calculates capital gains when you sell.
+; See docs/guides/Track investments.md.
+; commodity 1.000 VTI  ; lots: FIFO
 `
 
 // exampleRules is the hledger CSV rules file written to sources/mybank/checking/.
@@ -247,37 +278,54 @@ account2 expenses:unknown
 # Base Currency
 currency USD
 
-# ── Classification rules ──────────────────────────────────────────────────────
-# Rules are applied top-to-bottom; later matches override earlier ones.
-# Each pattern is a case-insensitive regex (POSIX extended regular expression
-# that also supports GNU word boundaries (\b, \B, \<, \>) and nothing else)
-# matched against the whole CSV record (all columns joined).
-# Use %FIELDNAME to restrict to a specific column, e.g.
+# ── Cleaning ──────────────────────────────────────────────────────────────────
+# Rules can tidy up the CSV's values before they become journal entries, eg
+# readable payee names. Matchers always see the original CSV values, so
+# cleaning doesn't change which categorization rules match.
+#
+# Every description in title case, without a trailing ".COM"
+# ("NETFLIX.COM" → "Netflix"). Functions nest; replace takes a regex:
+# description %{capitalize(replace(%description, "\.COM$", ""))}
+#
+# Keep part of a description with an if rule's match group
+# ("SQ *BLUE BOTTLE COFFEE #1234" → "Blue Bottle Coffee"):
+# if %description ^SQ \*(.*) #[0-9]+$
+#   description %{capitalize(\1)}
+#
+# Functions: upper, lower, capitalize, trim, replace, substr, concat, join,
+# default, abs, negate. See 'hledger help manual csv' (search "Functions").
+
+# ── Categorization ────────────────────────────────────────────────────────────
+# The rules that assign accounts to transactions live in categorization.rules.
+# It is included last, so its rules override the defaults above.
+include categorization.rules
+`
+
+// categorizationRulesHeader starts every categorization.rules file.
+const categorizationRulesHeader = `# categorization.rules – assigns accounts to this source's transactions.
+# main.rules includes this file last. Add rules by hand, with
+# 'hledger-build categorize', or with an AI agent; 'hledger-build unknown'
+# lists the transactions that still need one.
+#
+# Each if rule's pattern is a case-insensitive regex (POSIX extended, plus
+# word boundaries \b \B \< \>), matched against the whole CSV record: its
+# values joined by commas. Use %FIELDNAME to match one field instead. When
+# several rules match, the last one wins.
 #   if %description ^spotify
 #     account2 expenses:entertainment
 #     comment  subscription:
+`
 
+// exampleCategorizationRules is the sample source's categorization.rules.
+const exampleCategorizationRules = categorizationRulesHeader + `
 if PAYROLL
   account2 revenue:salary
 
-if 
+if
 safeway
 walmart
 target
   account2 expenses:food:groceries
-`
-
-// examplePreprocess is the shell script written to sources/mybank/checking/preprocess.
-const examplePreprocess = `#!/usr/bin/env sh
-# preprocess – optional CSV pre-processing script for MyBank checking.
-#
-# hledger-build runs this script before importing each raw CSV file.
-# It receives the raw CSV path as $1 and must write the cleaned CSV to stdout.
-#
-# This example passes the file through unchanged. Customise it to suit
-# your bank's CSV quirks.
-set -eu
-cat "$1"
 `
 
 func newInitCmd() *cobra.Command {
@@ -379,34 +427,28 @@ func runInit(ctx context.Context) error {
 	}
 	fmt.Println("created  sources/mybank/checking/main.rules")
 
-	// Write the optional preprocess script (pass-through by default).
-	preprocessPath := filepath.Join(cwd, "sources", "mybank", "checking", "preprocess")
-	if err := os.WriteFile( //nolint:gosec // G306: preprocess script must be executable
-		preprocessPath,
-		[]byte(examplePreprocess),
-		0o755,
-	); err != nil {
-		return fmt.Errorf("writing preprocess: %w", err)
+	categorizationPath := filepath.Join(cwd, "sources", "mybank", "checking", "categorization.rules")
+	if err := os.WriteFile(categorizationPath, []byte(exampleCategorizationRules), 0o600); err != nil {
+		return fmt.Errorf("writing categorization.rules: %w", err)
 	}
-	fmt.Println("created  sources/mybank/checking/preprocess")
+	fmt.Println("created  sources/mybank/checking/categorization.rules")
 
-	// Write {year}.journal — the per-year entry point that hledger-build uses
-	// for Pass 2 reports. It includes the journal files generated by Pass 1.
-	yearJournalPath := filepath.Join(cwd, yearStr+".journal")
-	if _, err := os.Stat(yearJournalPath); os.IsNotExist(err) {
-		if err := os.WriteFile(yearJournalPath, []byte(yearJournalContent(year)), 0o600); err != nil {
-			return fmt.Errorf("writing %s.journal: %w", yearStr, err)
+	// Write main.journal — the single entry point for hledger and hledger-build.
+	mainJournalPath := filepath.Join(cwd, "main.journal")
+	if _, err := os.Stat(mainJournalPath); os.IsNotExist(err) {
+		if err := os.WriteFile(mainJournalPath, []byte(mainJournalContent), 0o600); err != nil {
+			return fmt.Errorf("writing main.journal: %w", err)
 		}
-		fmt.Printf("created  %s.journal\n", yearStr)
+		fmt.Println("created  main.journal")
 	}
 
-	// Write all.journal — top-level file for ad-hoc multi-year queries.
-	allJournalPath := filepath.Join(cwd, "all.journal")
-	if _, err := os.Stat(allJournalPath); os.IsNotExist(err) {
-		if err := os.WriteFile(allJournalPath, []byte(allJournalContent(year)), 0o600); err != nil {
-			return fmt.Errorf("writing all.journal: %w", err)
+	// Write AGENTS.md — how AI coding agents should work with the project.
+	agentsPath := filepath.Join(cwd, "AGENTS.md")
+	if _, err := os.Stat(agentsPath); os.IsNotExist(err) {
+		if err := os.WriteFile(agentsPath, []byte(agentsMD), 0o600); err != nil {
+			return fmt.Errorf("writing AGENTS.md: %w", err)
 		}
-		fmt.Println("created  all.journal")
+		fmt.Println("created  AGENTS.md")
 	}
 
 	// Append .build/ to .gitignore if not already present.
@@ -427,7 +469,7 @@ func runInit(ctx context.Context) error {
 
 	_, _ = color.New(color.FgGreen, color.Bold).Println("\nProject initialised. Next steps:")
 	fmt.Println("  1. Run: hledger-build run")
-	fmt.Printf("  2. Inspect the generated reports in reports/%s-*.txt\n", yearStr)
+	fmt.Println("  2. Open reports/index.html in your browser")
 	fmt.Println("  3. Replace the sample data with your real bank statements")
 	fmt.Println("  4. Update sources/mybank/checking/main.rules to match your CSV columns")
 	return nil
@@ -446,7 +488,7 @@ func exampleCSVContent(year int) string {
 }
 
 // openingJournalContent returns a sample opening-balances journal entry.
-// This lives in sources/_manual/{year}/ and is included by {year}.journal.
+// It lives in sources/_manual/{year}/, which main.journal includes.
 func openingJournalContent(year int) string {
 	return fmt.Sprintf(
 		"; opening.journal – initial account balances as of %d-01-01.\n"+
@@ -458,7 +500,7 @@ func openingJournalContent(year int) string {
 			"%d-01-01 opening balances\n"+
 			"    assets:mybank:checking           = USD 1000.00\n"+
 			"    assets:cash                      =  USD 200.00\n"+
-			"    equity:opening/closing balances\n",
+			"    equity:opening balances\n",
 		year, year,
 	)
 }
@@ -489,46 +531,29 @@ func manualValuationsContent(year int) string {
 	)
 }
 
-// yearJournalContent returns the content of the {year}.journal entry-point file.
-// hledger-build auto-generates reports/{year}-imports.journal listing all
-// ingest journal includes, so users only need to add their manual entries here.
-func yearJournalContent(year int) string {
-	return fmt.Sprintf(
-		"; %d.journal – hledger entry point for %d.\n"+
-			";\n"+
-			"; hledger-build auto-generates sources/%d-imports.journal with include\n"+
-			"; directives for every source journal produced by the ingest pipeline.\n"+
-			"; You only need to maintain manual entries (opening balances, adjustments)\n"+
-			"; in this file.\n"+
-			";\n"+
-			"; For years after the first, also include the generated opening balances:\n"+
-			";   include reports/%d-opening.journal\n"+
-			"\n"+
-			"include commodities.journal\n"+
-			"include accounts.journal\n"+
-			"include sources/_manual/%d/*.journal\n"+
-			"include sources/%d-imports.journal\n",
-		year, year, year, year, year, year,
-	)
-}
+// mainJournalContent is main.journal: the one journal that hledger-build's
+// reports, and your own hledger queries, read.
+const mainJournalContent = `; main.journal – the hledger entry point for all years.
+;
+; hledger-build builds every report from this file, and it is the file to
+; point hledger at for your own queries, eg:
+;   hledger -f main.journal balancesheet
+;   hledger -f main.journal incomestatement -p 2026
+; Tip: set LEDGER_FILE to this file's path, then you can leave out -f.
 
-// allJournalContent returns the content of all.journal.
-// This file is not used by hledger-build itself, but is convenient for
-// running ad-hoc hledger queries that span all years.
-func allJournalContent(year int) string {
-	return fmt.Sprintf(
-		"; all.journal – top-level journal spanning all years.\n"+
-			";\n"+
-			"; Use this for ad-hoc queries across multiple years, e.g.:\n"+
-			";   hledger -f all.journal balance\n"+
-			";\n"+
-			"; Add one include per year as your data grows:\n"+
-			"include %d.journal\n"+
-			"; Once you have multiple years, include the closing journal for each year but the last:\n"+
-			"; include reports/%d-closing.journal\n",
-		year, year,
-	)
-}
+include commodities.journal
+include accounts.journal
+
+; Hand-written entries: opening balances, payslips, valuations, budgets.
+include sources/_manual/*/*.journal
+
+; Market prices, eg fetched with 'hledger get --prices' (see the prices guide).
+; Uncomment once prices/ contains at least one .prices file:
+; include prices/*.prices
+
+; Generated by hledger-build: every journal converted from your CSV files.
+include sources/imports.journal
+`
 
 // appendIfAbsent appends line to the file at path only when not already present.
 func appendIfAbsent(path, line string) (err error) {

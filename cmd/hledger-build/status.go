@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -19,7 +20,7 @@ func newStatusCmd() *cobra.Command {
 		Long: `Loads config, generates all steps, computes hashes and checks the manifest.
 Prints a tier-by-tier summary of cached vs. to-build counts for each pass.
 Use --verbose to also print the command for each non-cached step.`,
-		RunE:         func(cmd *cobra.Command, args []string) error { return runStatus() },
+		RunE:         func(cmd *cobra.Command, args []string) error { return runStatus(cmd.Context()) },
 		SilenceUsage: true,
 	}
 }
@@ -38,8 +39,13 @@ type tierStats struct {
 	toBuild []string // output paths of steps that need rebuilding
 }
 
-func runStatus() error {
+func runStatus(ctx context.Context) error {
 	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+
+	toolchain, err := toolchainID(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -50,7 +56,7 @@ func runStatus() error {
 		return err
 	}
 
-	pass1Steps, err := passes.GeneratePass1Steps(cfg)
+	pass1Steps, err := passes.GeneratePass1Steps(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("generating ingest steps: %w", err)
 	}
@@ -59,7 +65,7 @@ func runStatus() error {
 		return fmt.Errorf("sorting ingest steps: %w", err)
 	}
 
-	pass2Steps, err := passes.GeneratePass2Steps(cfg)
+	pass2Steps, err := passes.GeneratePass2Steps(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("generating report steps: %w", err)
 	}
@@ -68,8 +74,8 @@ func runStatus() error {
 		return fmt.Errorf("sorting report steps: %w", err)
 	}
 
-	p1 := gatherPassStats(pass1Tiers, mf)
-	p2 := gatherPassStats(pass2Tiers, mf)
+	p1 := gatherPassStats(pass1Tiers, mf, toolchain)
+	p2 := gatherPassStats(pass2Tiers, mf, toolchain)
 
 	printPassStats("Pass 1 (Ingest)", p1, flagVerbose)
 	printPassStats("Pass 2 (Reports)", p2, flagVerbose)
@@ -88,12 +94,12 @@ func runStatus() error {
 }
 
 // gatherPassStats computes cache statistics for all tiers in a pass.
-func gatherPassStats(tiers [][]runner.Step, mf *manifest.Manifest) passStats {
+func gatherPassStats(tiers [][]runner.Step, mf *manifest.Manifest, toolchain string) passStats {
 	var ps passStats
 	for _, tier := range tiers {
 		ts := tierStats{total: len(tier)}
 		for _, step := range tier {
-			hash, err := runner.ComputeHash(step)
+			hash, err := runner.ComputeHash(step, toolchain)
 			if err == nil {
 				if stored, ok := mf.Get(step.Output); ok && stored == hash {
 					if _, statErr := os.Stat(step.Output); statErr == nil {

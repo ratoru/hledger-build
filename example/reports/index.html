@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance reports</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f3f2ee; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e;
+  --muted: #898781; --border: rgba(11,11,11,0.10); --hover: rgba(11,11,11,0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
+    --muted: #898781; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.05);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
+  --muted: #898781; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.05);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 32px 16px 48px; background: var(--page); color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.4;
+}
+main { max-width: 720px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 20px; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 20px; margin-bottom: 12px;
+}
+ul { list-style: none; margin: 0; padding: 0; }
+li a {
+  display: flex; justify-content: space-between; gap: 16px; padding: 6px 8px; margin: 0 -8px;
+  border-radius: 6px; color: var(--ink); text-decoration: none;
+}
+li a:hover, li a:focus-visible { background: var(--hover); }
+.note { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Finance reports</h1>
+
+<section class="card"><ul><li><a href="overview.html"><span>Overview</span><span class="note">all years</span></a></li></ul></section>
+
+<section class="card">
+  <h2>2026</h2>
+  <ul>
+    <li><a href="2026.html"><span>Dashboard</span><span class="note">income, spending, balances</span></a></li>
+    <li><a href="2026-metrics.html"><span>Metrics</span><span class="note">savings rate, net worth, runway</span></a></li>
+    <li><a href="2026-all.journal"><span>Transactions</span><span class="note">journal</span></a></li>
+    <li><a href="2026-unknown.journal"><span>Uncategorized</span><span class="note">journal</span></a></li>
+  </ul>
+</section>
+<section class="card">
+  <h2>2025</h2>
+  <ul>
+    <li><a href="2025.html"><span>Dashboard</span><span class="note">income, spending, balances</span></a></li>
+    <li><a href="2025-metrics.html"><span>Metrics</span><span class="note">savings rate, net worth, runway</span></a></li>
+    <li><a href="2025-all.journal"><span>Transactions</span><span class="note">journal</span></a></li>
+    <li><a href="2025-unknown.journal"><span>Uncategorized</span><span class="note">journal</span></a></li>
+  </ul>
+</section>
+</main>
+</body>
+</html>

@@ -96,13 +96,6 @@ start with broad categories, refine as you go. With everything under version
 control, adding a new source means regenerating journals and confirming the
 aggregate reports still make sense.
 
-### Split Journals by Year
-
-Yearly journal files keep builds fast and give you natural boundaries for
-closing out income and expense accounts. Both `hledger` and `ledger` provide
-`close`/`equity` commands to carry forward asset and liability balances into a
-new year.
-
 ### Intuitive Layout and Conventions
 
 `hledger-build` aims to be easy to pick up and highly configurable. It

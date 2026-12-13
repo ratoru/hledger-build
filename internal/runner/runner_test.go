@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -69,14 +70,14 @@ func quietOpts() RunOpts {
 }
 
 // ---------------------------------------------------------------------------
-// writeFileChanged
+// WriteFileChanged
 // ---------------------------------------------------------------------------
 
 func TestWriteFileChanged_CreatesNewFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.txt")
 
-	wrote, err := writeFileChanged(path, []byte("hello"))
+	wrote, err := WriteFileChanged(path, []byte("hello"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -95,7 +96,7 @@ func TestWriteFileChanged_SkipsWhenIdentical(t *testing.T) {
 	_ = os.WriteFile(path, []byte("same"), 0o644)
 	info1, _ := os.Stat(path)
 
-	wrote, err := writeFileChanged(path, []byte("same"))
+	wrote, err := WriteFileChanged(path, []byte("same"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -113,7 +114,7 @@ func TestWriteFileChanged_WritesWhenChanged(t *testing.T) {
 	path := filepath.Join(dir, "out.txt")
 	_ = os.WriteFile(path, []byte("old"), 0o644)
 
-	wrote, err := writeFileChanged(path, []byte("new"))
+	wrote, err := WriteFileChanged(path, []byte("new"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -359,5 +360,35 @@ func TestRunSteps_EmptyTiers(t *testing.T) {
 	err := RunSteps(context.Background(), nil, mf, quietOpts())
 	if err != nil {
 		t.Errorf("empty tiers should succeed, got: %v", err)
+	}
+}
+
+// TestRunSteps_CheckOutputRejects: when CheckOutput rejects the output, the
+// step fails, the previous output is kept, and the manifest isn't updated.
+func TestRunSteps_CheckOutputRejects(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh not available on windows")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out.txt")
+	if err := os.WriteFile(out, []byte("previous\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	step := echoStep("out", out, "broken", nil)
+	step.CheckOutput = func(_ context.Context, data []byte) error {
+		if strings.Contains(string(data), "broken") {
+			return errors.New("not valid")
+		}
+		return nil
+	}
+	mf := newManifest()
+	if err := RunSteps(context.Background(), [][]Step{{step}}, mf, quietOpts()); err == nil {
+		t.Fatal("expected the step to fail")
+	}
+	if data, _ := os.ReadFile(out); string(data) != "previous\n" {
+		t.Errorf("output = %q, want the previous version kept", data)
+	}
+	if _, ok := mf.Get(out); ok {
+		t.Error("manifest updated for a rejected output")
 	}
 }

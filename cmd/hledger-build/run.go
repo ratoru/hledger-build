@@ -8,6 +8,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
+	"github.com/ratoru/hledger-build/internal/config"
 	"github.com/ratoru/hledger-build/internal/manifest"
 	"github.com/ratoru/hledger-build/internal/passes"
 	"github.com/ratoru/hledger-build/internal/runner"
@@ -60,15 +61,16 @@ func runPipeline(ctx context.Context, mode passMode) error {
 	if err != nil {
 		return err
 	}
-	if err := checkHledgerVersion(ctx, cfg.HledgerBinary); err != nil {
+	toolchain, err := toolchainID(ctx, cfg)
+	if err != nil {
 		return err
 	}
 
-	// Generate Pass 1 steps upfront so we can write import stubs before any
-	// pass runs. The stubs (reports/{year}-imports.journal) tell each year
-	// journal which ingest journals to include, enabling GetIncludes to resolve
-	// Pass 2 dependencies correctly.
-	pass1Steps, err := passes.GeneratePass1Steps(cfg)
+	// Generate Pass 1 steps upfront so we can write the import stub before any
+	// pass runs. The stub (sources/imports.journal) tells the main journal
+	// which ingest journals to include, enabling GetIncludes to resolve Pass 2
+	// dependencies correctly.
+	pass1Steps, err := passes.GeneratePass1Steps(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("generating ingest steps: %w", err)
 	}
@@ -87,6 +89,7 @@ func runPipeline(ctx context.Context, mode passMode) error {
 	runner.HandleSignals(ctx, cancel, mf, mfPath)
 
 	opts := runOpts(cfg)
+	opts.Toolchain = toolchain
 
 	if mode == passAll || mode == passIngest {
 		if err := execPass(ctx, mf, opts, "1. Ingesting Files", pass1Steps); err != nil {
@@ -96,17 +99,29 @@ func runPipeline(ctx context.Context, mode passMode) error {
 	}
 
 	if mode == passAll || mode == passReport {
-		pass2Steps, err := passes.GeneratePass2Steps(cfg)
-		if err != nil {
-			return fmt.Errorf("generating report steps: %w", err)
-		}
-		if err := execPass(ctx, mf, opts, "2. Generating Reports", pass2Steps); err != nil {
+		if err := runReportPass(ctx, cfg, mf, opts); err != nil {
 			_ = mf.Save(mfPath)
 			return err
 		}
 	}
 
 	return mf.Save(mfPath)
+}
+
+// runReportPass generates and runs the Pass 2 steps, then writes the reports
+// index page.
+func runReportPass(ctx context.Context, cfg *config.Config, mf *manifest.Manifest, opts runner.RunOpts) error {
+	pass2Steps, err := passes.GeneratePass2Steps(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("generating report steps: %w", err)
+	}
+	if err := execPass(ctx, mf, opts, "2. Generating Reports", pass2Steps); err != nil {
+		return err
+	}
+	if opts.DryRun {
+		return nil
+	}
+	return writeReportsIndex(cfg, pass2Steps)
 }
 
 // execPass topologically sorts and executes a set of pre-computed steps.

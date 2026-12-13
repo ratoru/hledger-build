@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Financial metrics {{.Year}}</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f3f2ee;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11,11,11,0.10);
+  --series: #2a78d6;
+  --hover: rgba(11,11,11,0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255,255,255,0.10);
+    --series: #3987e5;
+    --hover: rgba(255,255,255,0.05);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
+  --muted: #898781; --grid: #2c2c2a; --axis: #383835;
+  --border: rgba(255,255,255,0.10); --series: #3987e5; --hover: rgba(255,255,255,0.05);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 32px 16px 48px;
+  background: var(--page); color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.4;
+}
+main { max-width: 960px; margin: 0 auto; }
+nav a { color: var(--ink-2); font-size: 14px; }
+h1 { font-size: 22px; margin: 12px 0 2px; }
+.subtitle { color: var(--ink-2); margin: 0 0 20px; font-size: 14px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 20px; margin-bottom: 16px;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 24px; font-weight: 600; margin: 2px 0; }
+.tile .note { color: var(--muted); font-size: 12px; }
+h2 { font-size: 16px; margin: 0; }
+.card .desc { color: var(--ink-2); font-size: 13px; margin: 2px 0 8px; }
+svg { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { font-family: inherit; }
+.tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--axis); stroke-width: 1; }
+.line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.area { fill: var(--series); opacity: 0.1; }
+.bar { fill: var(--series); }
+.dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
+.value-label { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.hit { fill: transparent; }
+.hit:hover { fill: var(--hover); }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 6px 10px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { color: var(--ink-2); font-weight: 600; border-bottom: 1px solid var(--axis); }
+tbody td { border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+tfoot td { font-weight: 600; font-variant-numeric: tabular-nums; border-top: 1px solid var(--axis); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; margin: 0; }
+dt { font-weight: 600; }
+dd { margin: 0; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="index.html">← All reports</a></nav>
+<h1>Financial metrics {{.Year}}</h1>
+<p class="subtitle">{{.Subtitle}}</p>
+
+<section class="tiles" aria-label="Year summary">
+{{- range .Tiles}}
+  <div class="tile"><div class="label">{{.Label}}</div><div class="value">{{.Value}}</div><div class="note">{{.Note}}</div></div>
+{{- end}}
+</section>
+
+{{range .Charts -}}
+<section class="card">
+  <h2>{{.Title}}</h2>
+  <p class="desc">{{.Subtitle}}</p>
+  <svg viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="{{.Title}} by month; values are listed in the table below">
+    {{- $c := . }}
+    {{- range .Ticks}}
+    <line class="gridline" x1="{{$c.PlotLeft}}" x2="{{$c.PlotRight}}" y1="{{.Y}}" y2="{{.Y}}"/>
+    <text class="tick" x="{{$c.PlotLeft}}" y="{{.Y}}" dx="-8" dy="4" text-anchor="end">{{.Label}}</text>
+    {{- end}}
+    <line class="baseline" x1="{{.PlotLeft}}" x2="{{.PlotRight}}" y1="{{.BaselineY}}" y2="{{.BaselineY}}"/>
+    {{- if .Area}}
+    <path class="area" d="{{.Area}}"/>
+    <path class="line" d="{{.Line}}"/>
+    {{- end}}
+    {{- range .Bars}}{{if .}}
+    <path class="bar" d="{{.}}"/>
+    {{- end}}{{end}}
+    {{- with .EndDot}}
+    <circle class="dot" cx="{{.X}}" cy="{{.Y}}" r="4"/>
+    {{- end}}
+    {{- with .Label}}
+    <text class="value-label" x="{{.X}}" y="{{.Y}}" text-anchor="{{if $c.EndDot}}end{{else}}middle{{end}}">{{.Text}}</text>
+    {{- end}}
+    {{- range .Months}}
+    <text class="tick" x="{{.X}}" y="{{$c.H}}" dy="-8" text-anchor="middle">{{.Label}}</text>
+    <rect class="hit" x="{{.HitX}}" y="{{$c.PlotTop}}" width="{{.HitW}}" height="{{$c.PlotBottom}}"><title>{{.Tip}}</title></rect>
+    {{- end}}
+  </svg>
+</section>
+{{end -}}
+
+<section class="card">
+  <h2>By month</h2>
+  <p class="desc">Daily figures are averages over the month (or year).</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr>
+      <th>Month</th><th>Daily spending</th><th>Daily income</th><th>Net worth</th><th>Savings rate</th>
+      <th>Cash runway</th><th>Asset runway</th><th>FIRE number</th>
+      {{- if .ShowAge}}<th>Min AAW</th><th>Min PAW</th>{{end}}
+    </tr></thead>
+    <tbody>
+    {{- $age := .ShowAge}}
+    {{- range .Rows}}
+      <tr><td>{{.Period}}</td><td>{{.DailyExp}}</td><td>{{.DailyInc}}</td><td>{{.NetWorth}}</td><td>{{.Savings}}</td>
+        <td>{{.ShortRun}}</td><td>{{.LongRun}}</td><td>{{.Fire}}</td>{{if $age}}<td>{{.AAW}}</td><td>{{.PAW}}</td>{{end}}</tr>
+    {{- end}}
+    </tbody>
+    <tfoot>{{with .Total}}
+      <tr><td>{{.Period}}</td><td>{{.DailyExp}}</td><td>{{.DailyInc}}</td><td>{{.NetWorth}}</td><td>{{.Savings}}</td>
+        <td>{{.ShortRun}}</td><td>{{.LongRun}}</td><td>{{.Fire}}</td>{{if $age}}<td>{{.AAW}}</td><td>{{.PAW}}</td>{{end}}</tr>
+    {{- end}}</tfoot>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Notes</h2>
+  <dl>
+  {{- range .Notes}}
+    <dt>{{.Term}}</dt><dd>{{.Text}}</dd>
+  {{- end}}
+  </dl>
+</section>
+</main>
+</body>
+</html>

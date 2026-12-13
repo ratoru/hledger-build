@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/ratoru/hledger-build/internal/config"
 	"github.com/ratoru/hledger-build/internal/passes"
 	"github.com/ratoru/hledger-build/internal/runner"
+	"github.com/ratoru/hledger-build/internal/testutil"
 )
 
 // update controls whether golden files are regenerated instead of compared.
@@ -82,15 +84,15 @@ func goldenCheck(t *testing.T, name, got string) {
 // TestGoldenPass1Steps verifies that Pass 1 step generation for the standard
 // 2-source × 2-year fixture produces a stable, expected set of shell commands.
 //
-// This catches regressions in path computation, input-directory propagation
-// when an optional stage is skipped, and the overall step structure.
+// This catches regressions in path computation, reading raw/ directly
+// when a source has no preprocess script, and the overall step structure.
 func TestGoldenPass1Steps(t *testing.T) {
 	dir := t.TempDir()
 	setupFixture(t, dir)
 
 	cfg := fixtureConfig(dir)
 
-	steps, err := passes.GeneratePass1Steps(cfg)
+	steps, err := passes.GeneratePass1Steps(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("GeneratePass1Steps: %v", err)
 	}
@@ -101,66 +103,40 @@ func TestGoldenPass1Steps(t *testing.T) {
 // ── Pass 2 golden test ────────────────────────────────────────────────────────
 
 // TestGoldenPass2Steps verifies that Pass 2 step generation for a 2-year
-// config with realistic year-journal includes produces the exact expected
-// hledger command-lines and dependency lists.
+// project with the default configuration produces the exact expected command
+// lines and dependency lists.
 //
-// This catches regressions in built-in report args, closing/opening balance
-// argument construction, and dependency propagation from year journals.
+// This catches regressions in the default reports' args, the dashboard 'run'
+// command lines, and dependency propagation from the main journal.
 func TestGoldenPass2Steps(t *testing.T) {
+	testutil.Hledger(t)
 	dir := t.TempDir()
 
-	// Create year journals with known includes so GetIncludes returns a full
-	// dependency list that appears in the golden file.
+	// A main journal like the one 'init' writes, with known includes so
+	// GetIncludes returns a full dependency list for the golden file.
+	mustWrite(t, filepath.Join(dir, "main.journal"),
+		"include sources/_manual/*/*.journal\ninclude sources/imports.journal\n")
+	mustWrite(t, filepath.Join(dir, "sources", "_manual", "2023", "opening.journal"), "; stub\n")
+	var imports strings.Builder
 	for _, year := range []int{2023, 2024} {
 		yearStr := strconv.Itoa(year)
-		content := fmt.Sprintf(
-			"include sources/bank1/checking/journal/%s/jan.journal\n"+
-				"include sources/bank2/savings/journal/%s/jan.journal\n",
-			yearStr, yearStr)
-		mustWrite(t, filepath.Join(dir, yearStr+".journal"), content)
-
-		// Create the referenced stub journals so GetIncludes can follow them.
 		for _, src := range []string{"bank1/checking", "bank2/savings"} {
-			mustWrite(t,
-				filepath.Join(dir, "sources", src, "journal", yearStr, "jan.journal"),
-				"; stub\n")
+			rel := filepath.ToSlash(filepath.Join(src, "journal", yearStr, "jan.journal"))
+			fmt.Fprintf(&imports, "include %s\n", rel)
+			mustWrite(t, filepath.Join(dir, "sources", rel), "; stub\n")
 		}
 	}
+	mustWrite(t, filepath.Join(dir, "sources", "imports.journal"), imports.String())
+	mustWrite(t, filepath.Join(dir, "hledger-build.toml"), "")
 
-	cfg := &config.Config{
-		ProjectRoot:   dir,
-		HledgerBinary: "hledger",
-		FirstYear:     2023,
-		CurrentYear:   2024,
-		EquityQuery:   "assets|liabilities|debts",
-		Directories: config.Directories{
-			Sources: "sources",
-			Reports: "reports",
-			Raw:     "raw",
-			Cleaned: "cleaned",
-			Journal: "journal",
-			Build:   ".build",
-			Prices:  "sources/prices",
-			Manual:  "_manual",
-		},
-		Reports: config.Reports{
-			Transactions: config.BuiltinReport{Args: []string{"print"}, Enabled: true},
-			Accounts:     config.BuiltinReport{Args: []string{"accounts"}, Enabled: true},
-			IncomeStatement: config.BuiltinReport{
-				Args:    []string{"is", "--flat", "--no-elide", "--cost"},
-				Enabled: true,
-			},
-			BalanceSheet: config.BuiltinReport{Args: []string{"balancesheet", "--no-elide"}, Enabled: true},
-			Cashflow: config.BuiltinReport{
-				Args:    []string{"cashflow", "not:desc:(opening balances)", "--no-elide"},
-				Enabled: true,
-			},
-			Unknown: config.BuiltinReport{Args: []string{"print", "unknown"}, Enabled: true},
-		},
-		Sources: map[string]config.SourceOverride{},
+	cfg, err := config.Load(filepath.Join(dir, "hledger-build.toml"))
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
 	}
+	cfg.FirstYear, cfg.CurrentYear = 2023, 2024
+	cfg.SelfBinary = "hledger-build"
 
-	steps, err := passes.GeneratePass2Steps(cfg)
+	steps, err := passes.GeneratePass2Steps(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("GeneratePass2Steps: %v", err)
 	}

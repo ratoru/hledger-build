@@ -1,0 +1,7 @@
+; brokerage.journal – selling part of the VTI position.
+; hledger picks the oldest lot first (FIFO) and adds the capital gain posting
+; to revenue:gains (the account declared with type G).
+
+2026-06-15 Sell VTI
+    assets:brokerage            -2 VTI @ $320.00
+    assets:mybank:checking

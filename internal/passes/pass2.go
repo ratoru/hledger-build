@@ -1,8 +1,9 @@
 package passes
 
 import (
-	"errors"
+	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -11,115 +12,83 @@ import (
 	"github.com/ratoru/hledger-build/internal/config"
 	"github.com/ratoru/hledger-build/internal/discovery"
 	"github.com/ratoru/hledger-build/internal/runner"
-	"github.com/ratoru/hledger-build/internal/varsubst"
 )
 
-// GeneratePass2Steps generates all report and balance steps (Pass 2).
+// GeneratePass2Steps generates all report steps (Pass 2).
 //
-// For each year in [FirstYear, CurrentYear] it produces:
-//   - One step per enabled built-in hledger report.
-//   - A closing-balance step for every year except the current one.
-//   - An opening-balance step for every year except the first one.
+// Every report reads the single main journal; per-year reports select their
+// year with -p. For each year in [FirstYear, CurrentYear] it produces:
+//   - {year}-all.journal and {year}-unknown.journal (plain text, for diffs)
+//   - {year}.html, the year dashboard (one 'hledger run -O html')
+//   - {year}-metrics.html, hledger-build's own metrics report
 //
-// Custom reports are appended last. GetIncludes is called on each
-// {year}.journal to build transitive file dependency lists; results are
-// cached so each journal is only parsed once.
-func GeneratePass2Steps(cfg *config.Config) ([]runner.Step, error) {
+// plus overview.html across all years, and one step per custom report.
+//
+// Every step depends on all files the main journal includes, because any
+// file can contain transactions for any year (eg a statement spanning New
+// Year), and balance reports accumulate history from earlier years.
+func GeneratePass2Steps(ctx context.Context, cfg *config.Config) ([]runner.Step, error) {
 	if cfg.FirstYear == 0 || cfg.CurrentYear == 0 {
 		return nil, nil
 	}
 
-	// yearDepsCache avoids redundant GetIncludes walks for the same journal.
-	yearDepsCache := make(map[int][]string)
-
-	getYearDeps := func(year int) ([]string, error) {
-		if deps, ok := yearDepsCache[year]; ok {
-			return deps, nil
-		}
-		journalPath := strconv.Itoa(year) + ".journal"
-		deps, err := discovery.GetIncludes(cfg.ProjectRoot, journalPath)
-		if err != nil {
-			return nil, fmt.Errorf("getting includes for %d.journal: %w", year, err)
-		}
-		for i, d := range deps {
-			deps[i] = filepath.ToSlash(d)
-		}
-		yearDepsCache[year] = deps
-		return deps, nil
+	deps, err := mainJournalDeps(ctx, cfg)
+	if err != nil {
+		return nil, err
 	}
-
+	reports := cfg.Directories.Reports
 	var steps []runner.Step
+
+	hledgerStep := func(output string, args ...string) runner.Step {
+		return runner.Step{
+			ID:            output,
+			Output:        output,
+			Deps:          deps,
+			Command:       cfg.HledgerBinary,
+			Args:          append(hledgerBaseArgs(cfg), args...),
+			CaptureStdout: true,
+			Pass:          2,
+		}
+	}
 
 	for year := cfg.FirstYear; year <= cfg.CurrentYear; year++ {
 		yearStr := strconv.Itoa(year)
-		journalFile := yearStr + ".journal"
+		period := []string{"-p", yearStr}
 
-		yearDeps, err := getYearDeps(year)
-		if err != nil {
-			return nil, err
-		}
-
-		// reportDeps is yearDeps plus the generated opening journal for years
-		// after the first. {year}.journal includes reports/{year}-opening.journal,
-		// but that file doesn't exist on the first run so GetIncludes can't
-		// discover it. We add it explicitly so all report steps wait for the
-		// opening step before running.
-		reportDeps := yearDeps
-		if year > cfg.FirstYear {
-			openingPath := cfg.Directories.Reports + "/" + yearStr + "-opening.journal"
-			if !slices.Contains(yearDeps, openingPath) {
-				reportDeps = append(append([]string(nil), yearDeps...), openingPath)
-			}
-		}
-
-		// ── Built-in reports ──────────────────────────────────────────────
-
-		type builtinDef struct {
+		for _, b := range []struct {
 			report config.BuiltinReport
 			output string
-		}
-		builtins := []builtinDef{
-			{cfg.Reports.Transactions, cfg.Directories.Reports + "/" + yearStr + "-all.journal"},
-			{cfg.Reports.Accounts, cfg.Directories.Reports + "/" + yearStr + "-accounts.txt"},
-			{cfg.Reports.IncomeStatement, cfg.Directories.Reports + "/" + yearStr + "-income-statement.txt"},
-			{cfg.Reports.BalanceSheet, cfg.Directories.Reports + "/" + yearStr + "-balance-sheet.txt"},
-			{cfg.Reports.Cashflow, cfg.Directories.Reports + "/" + yearStr + "-cashflow.txt"},
-			{cfg.Reports.Unknown, cfg.Directories.Reports + "/" + yearStr + "-unknown.journal"},
-			{cfg.Reports.Budget, cfg.Directories.Reports + "/" + yearStr + "-budget.txt"},
-		}
-
-		for _, b := range builtins {
-			if !b.report.Enabled {
-				continue
+		}{
+			{cfg.Reports.Transactions, reports + "/" + yearStr + "-all.journal"},
+			{cfg.Reports.Unknown, reports + "/" + yearStr + "-unknown.journal"},
+		} {
+			if b.report.Enabled {
+				steps = append(steps, hledgerStep(b.output, slices.Concat(b.report.Args, period)...))
 			}
-			args := make([]string, 0, 2+len(b.report.Args))
-			args = append(args, "-f", journalFile)
-			args = append(args, b.report.Args...)
-
-			steps = append(steps, runner.Step{
-				ID:            b.output,
-				Output:        b.output,
-				Deps:          reportDeps,
-				Command:       cfg.HledgerBinary,
-				Args:          args,
-				CaptureStdout: true,
-				Pass:          2,
-			})
 		}
 
-		// ── Metrics report ────────────────────────────────────────────────
+		if cfg.Reports.Year.Enabled {
+			sections := slices.Clone(cfg.Reports.Year.Sections)
+			if cfg.Reports.Budget.Enabled {
+				sections = append(sections, cfg.Reports.Budget.Args)
+			}
+			args := slices.Concat([]string{"run"}, period, dashboardArgs("Finances "+yearStr, sections))
+			steps = append(steps, hledgerStep(reports+"/"+yearStr+".html", args...))
+		}
+
 		if cfg.Reports.Metrics.Enabled && cfg.SelfBinary != "" {
 			mc := cfg.Reports.Metrics
-			metricsOutput := cfg.Directories.Reports + "/" + yearStr + "-metrics.txt"
+			metricsOutput := reports + "/" + yearStr + "-metrics.html"
 			steps = append(steps, runner.Step{
 				ID:      metricsOutput,
 				Output:  metricsOutput,
-				Deps:    reportDeps,
+				Deps:    deps,
 				Command: cfg.SelfBinary,
 				Args: []string{
 					"metrics",
-					"--file", journalFile,
+					"--file", cfg.MainJournal,
 					"--year", yearStr,
+					"--format", "html",
 					"--fire-factor", strconv.Itoa(mc.FireFactor),
 					"--exclude-expenses", strings.Join(mc.Accounts.ExcludeExpenses, ","),
 					"--exclude-revenue", strings.Join(mc.Accounts.ExcludeRevenue, ","),
@@ -131,299 +100,154 @@ func GeneratePass2Steps(cfg *config.Config) ([]runner.Step, error) {
 				Pass:          2,
 			})
 		}
-
-		// ── Closing balances (all years except current) ───────────────────
-
-		if year < cfg.CurrentYear {
-			closingOutput := cfg.Directories.Reports + "/" + yearStr + "-closing.journal"
-			args := []string{
-				"-f", journalFile,
-				"equity", cfg.EquityQuery,
-				"-e", strconv.Itoa(year + 1),
-				"-I", "--closing",
-			}
-			steps = append(steps, runner.Step{
-				ID:            closingOutput,
-				Output:        closingOutput,
-				Deps:          reportDeps,
-				Command:       cfg.HledgerBinary,
-				Args:          args,
-				CaptureStdout: true,
-				Pass:          2,
-			})
-		}
-
-		// ── Opening balances (all years except first) ─────────────────────
-		//
-		// Opening for year Y reads from {Y-1}.journal, so its deps are the
-		// prior year's includes plus the prior year's closing journal (which
-		// must be built first, establishing the correct ordering in the DAG).
-
-		if year > cfg.FirstYear {
-			prevYearStr := strconv.Itoa(year - 1)
-			prevJournalFile := prevYearStr + ".journal"
-
-			prevYearDeps, err := getYearDeps(year - 1)
-			if err != nil {
-				return nil, err
-			}
-
-			openingOutput := cfg.Directories.Reports + "/" + yearStr + "-opening.journal"
-			closingDep := cfg.Directories.Reports + "/" + prevYearStr + "-closing.journal"
-
-			// Build opening deps: prior-year includes + explicit closing dep.
-			openingDeps := make([]string, len(prevYearDeps), len(prevYearDeps)+1)
-			copy(openingDeps, prevYearDeps)
-			openingDeps = append(openingDeps, closingDep)
-
-			args := []string{
-				"-f", prevJournalFile,
-				"equity", cfg.EquityQuery,
-				"-e", yearStr,
-				"--opening",
-			}
-			steps = append(steps, runner.Step{
-				ID:            openingOutput,
-				Output:        openingOutput,
-				Deps:          openingDeps,
-				Command:       cfg.HledgerBinary,
-				Args:          args,
-				CaptureStdout: true,
-				Pass:          2,
-			})
-		}
 	}
 
-	// ── Custom reports ────────────────────────────────────────────────────
+	if cfg.Reports.Overview.Enabled {
+		// An explicit end date keeps the page reproducible: without one, hledger
+		// reports up to today (eg "Holdings on <today>"). Only an end date: with
+		// a start date, holdings shows gains during the period instead of since
+		// purchase.
+		end := []string{"-e", strconv.Itoa(cfg.CurrentYear + 1)}
+		args := slices.Concat([]string{"run"}, end, dashboardArgs("All years", cfg.Reports.Overview.Sections))
+		steps = append(steps, hledgerStep(reports+"/overview.html", args...))
+	}
 
-	customSteps, err := generateCustomReportSteps(cfg, getYearDeps)
+	steps = append(steps, generateCustomReportSteps(cfg, deps)...)
+
+	return steps, nil
+}
+
+// mainJournalDeps returns the main journal and every file it transitively
+// includes, as project-root-relative paths.
+func mainJournalDeps(ctx context.Context, cfg *config.Config) ([]string, error) {
+	deps, err := discovery.GetIncludes(ctx, cfg.HledgerBinary, cfg.ProjectRoot, cfg.MainJournal)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("getting includes for %s: %w%s", cfg.MainJournal, err, generatedJournalHint(cfg, err))
 	}
-	steps = append(steps, customSteps...)
-
-	return steps, nil
-}
-
-// generateCustomReportSteps generates steps for all configured custom reports.
-func generateCustomReportSteps(
-	cfg *config.Config,
-	getYearDeps func(int) ([]string, error),
-) ([]runner.Step, error) {
-	var steps []runner.Step
-	for _, cr := range cfg.CustomReports {
-		crSteps, err := customReportToSteps(cfg, cr, getYearDeps)
-		if err != nil {
-			return nil, fmt.Errorf("custom report %q: %w", cr.Name, err)
-		}
-		steps = append(steps, crSteps...)
+	if len(deps) == 0 {
+		return nil, fmt.Errorf("%s not found in %s; create it or set main_journal in hledger-build.toml",
+			cfg.MainJournal, cfg.ProjectRoot)
 	}
-	return steps, nil
-}
-
-// customReportToSteps converts one CustomReport into one or more runner Steps.
-//
-// Four dispatch modes (checked in order):
-//  1. years="all" + "{year}" in output  → one step per year.
-//  2. years="all"                        → single step over all year deps.
-//  3. year_range specified               → single step with from/to vars.
-//  4. default                            → single step with depends_on only.
-func customReportToSteps(
-	cfg *config.Config,
-	cr config.CustomReport,
-	getYearDeps func(int) ([]string, error),
-) ([]runner.Step, error) {
-	reportsDir := cfg.Directories.Reports
-
-	switch {
-	// ── Mode 1: years="all" with per-year output ──────────────────────────
-	case cr.Years == "all" && strings.Contains(cr.Output, "{year}"):
-		var steps []runner.Step
-		for year := cfg.FirstYear; year <= cfg.CurrentYear; year++ {
-			yearStr := strconv.Itoa(year)
-			vars := map[string]string{"year": yearStr}
-
-			output := resolveCustomOutput(reportsDir, varsubst.Apply(cr.Output, vars))
-			args := applyTemplateSlice(cr.Args, vars)
-
-			deps, err := getYearDeps(year)
-			if err != nil {
-				return nil, err
-			}
-			deps = cloneSlice(deps)
-
-			// dyngen: the output is included by the year journal but is
-			// itself generated — exclude it from its own dep list.
-			if cr.DynGen {
-				deps = filterOut(deps, output)
-			}
-
-			steps = append(steps, runner.Step{
-				ID:            output,
-				Output:        output,
-				Deps:          deps,
-				Command:       cr.Script,
-				Args:          args,
-				CaptureStdout: true,
-				Pass:          2,
-			})
-		}
-		return steps, nil
-
-	// ── Mode 2: years="all" with single output ───────────────────────────
-	case cr.Years == "all":
-		allDeps, err := unionYearDeps(cfg, getYearDeps)
-		if err != nil {
-			return nil, err
-		}
-		output := resolveCustomOutput(reportsDir, cr.Output)
-		return []runner.Step{{
-			ID:            output,
-			Output:        output,
-			Deps:          allDeps,
-			Command:       cr.Script,
-			Args:          cr.Args,
-			CaptureStdout: true,
-			Pass:          2,
-		}}, nil
-
-	// ── Mode 3: year_range ────────────────────────────────────────────────
-	case len(cr.YearRange) > 0:
-		fromYear, toYear, err := resolveYearRange(cr.YearRange, cfg.CurrentYear)
-		if err != nil {
-			return nil, err
-		}
-
-		fromStr := strconv.Itoa(fromYear)
-		toStr := strconv.Itoa(toYear)
-		vars := map[string]string{"from_year": fromStr, "to_year": toStr}
-
-		output := resolveCustomOutput(reportsDir, varsubst.Apply(cr.Output, vars))
-		args := applyTemplateSlice(cr.Args, vars)
-
-		// Deps: union of all year includes in [fromYear, toYear].
-		seen := make(map[string]bool)
-		var deps []string
-		for year := fromYear; year <= toYear; year++ {
-			yDeps, err := getYearDeps(year)
-			if err != nil {
-				return nil, err
-			}
-			for _, d := range yDeps {
-				if !seen[d] {
-					seen[d] = true
-					deps = append(deps, d)
-				}
-			}
-		}
-
-		// Explicit depends_on (template-expanded, resolved to project-root path).
-		for _, dep := range cr.DependsOn {
-			depPath := resolveReportDep(reportsDir, varsubst.Apply(dep, vars))
-			if !seen[depPath] {
-				seen[depPath] = true
-				deps = append(deps, depPath)
-			}
-		}
-
-		return []runner.Step{{
-			ID:            output,
-			Output:        output,
-			Deps:          deps,
-			Command:       cr.Script,
-			Args:          args,
-			CaptureStdout: true,
-			Pass:          2,
-		}}, nil
-
-	// ── Mode 4: single step with depends_on only ─────────────────────────
-	default:
-		output := resolveCustomOutput(reportsDir, cr.Output)
-
-		seen := make(map[string]bool)
-		var deps []string
-		for _, dep := range cr.DependsOn {
-			depPath := resolveReportDep(reportsDir, dep)
-			if !seen[depPath] {
-				seen[depPath] = true
-				deps = append(deps, depPath)
-			}
-		}
-
-		return []runner.Step{{
-			ID:            output,
-			Output:        output,
-			Deps:          deps,
-			Command:       cr.Script,
-			Args:          cr.Args,
-			CaptureStdout: true,
-			Pass:          2,
-		}}, nil
-	}
-}
-
-// unionYearDeps returns the ordered union of GetIncludes results for every
-// year in [FirstYear, CurrentYear], deduplicating by path.
-func unionYearDeps(cfg *config.Config, getYearDeps func(int) ([]string, error)) ([]string, error) {
-	seen := make(map[string]bool)
-	var deps []string
-	for year := cfg.FirstYear; year <= cfg.CurrentYear; year++ {
-		yDeps, err := getYearDeps(year)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range yDeps {
-			if !seen[d] {
-				seen[d] = true
-				deps = append(deps, d)
-			}
-		}
+	for i, d := range deps {
+		deps[i] = filepath.ToSlash(d)
 	}
 	return deps, nil
 }
 
-// resolveYearRange parses from_year and to_year from the config map,
-// treating the string "current" as cfg.CurrentYear.
-func resolveYearRange(yr map[string]string, currentYear int) (int, int, error) {
-	fromStr, ok := yr["from_year"]
-	if !ok {
-		return 0, 0, errors.New("year_range missing from_year")
-	}
-	toStr, ok := yr["to_year"]
-	if !ok {
-		return 0, 0, errors.New("year_range missing to_year")
-	}
-
-	parse := func(s string) (int, error) {
-		if s == "current" {
-			return currentYear, nil
+// generatedJournalHint returns advice for when hledger can't read the main
+// journal because of a custom report's output, or "".
+func generatedJournalHint(cfg *config.Config, err error) string {
+	for _, cr := range cfg.CustomReports {
+		out := resolveCustomOutput(cfg.Directories.Reports, cr.Output)
+		if strings.Contains(err.Error(), filepath.FromSlash(out)+":") {
+			return fmt.Sprintf("\n%s is made by custom report %q. Fix it by hand, or empty it "+
+				"(eg ': > %s') and run 'hledger-build --force' to regenerate it.", out, cr.Name, out)
 		}
-		v, e := strconv.Atoi(s)
-		if e != nil {
-			return 0, fmt.Errorf("invalid year %q: %w", s, e)
-		}
-		return v, nil
 	}
-
-	from, err := parse(fromStr)
-	if err != nil {
-		return 0, 0, fmt.Errorf("from_year: %w", err)
-	}
-	to, err := parse(toStr)
-	if err != nil {
-		return 0, 0, fmt.Errorf("to_year: %w", err)
-	}
-	return from, to, nil
+	return ""
 }
 
-// resolveReportDep normalises a depends_on entry to a project-root-relative path.
-// A "./" prefix means project-root-relative (the "./" is stripped).
-// Everything else (bare name or subpath) is placed under the reports directory.
-func resolveReportDep(reportsDir, dep string) string {
-	if strings.HasPrefix(dep, "./") {
-		return dep[2:]
+// hledgerBaseArgs returns the arguments every hledger invocation starts with:
+// -n, so that a hledger.conf file can't silently change the reports, and the
+// main journal.
+func hledgerBaseArgs(cfg *config.Config) []string {
+	return []string{"-n", "-f", cfg.MainJournal}
+}
+
+// dashboardArgs returns the 'hledger run' arguments that render the given
+// sections as one HTML page on stdout, headed by title.
+func dashboardArgs(title string, sections [][]string) []string {
+	args := []string{"-O", "html", "--", "echo", title}
+	for _, sec := range sections {
+		if len(sec) == 0 {
+			continue
+		}
+		args = append(args, "--")
+		args = append(args, sec...)
 	}
-	return reportsDir + "/" + dep
+	return args
+}
+
+// generateCustomReportSteps generates one step per custom report. Each
+// depends on the main journal and everything it includes (journalDeps).
+//
+// A report whose output the main journal includes is a generated journal (eg
+// mortgage interest computed from the other transactions). Its own output,
+// and any other generated journal, are left out of its dependencies, which
+// would otherwise be circular; every other step depends on it, so it runs
+// first.
+func generateCustomReportSteps(cfg *config.Config, journalDeps []string) []runner.Step {
+	included := make(map[string]bool, len(journalDeps))
+	for _, d := range journalDeps {
+		included[d] = true
+	}
+	generated := map[string]bool{}
+	for _, cr := range cfg.CustomReports {
+		if out := resolveCustomOutput(cfg.Directories.Reports, cr.Output); included[out] {
+			generated[out] = true
+		}
+	}
+
+	steps := make([]runner.Step, 0, len(cfg.CustomReports))
+	for _, cr := range cfg.CustomReports {
+		output := resolveCustomOutput(cfg.Directories.Reports, cr.Output)
+		deps := journalDeps
+		if generated[output] {
+			deps = slices.DeleteFunc(slices.Clone(journalDeps), func(d string) bool { return generated[d] })
+		}
+		command, args := customCommand(cfg, cr.Script, cr.Args)
+		step := runner.Step{
+			ID:            output,
+			Output:        output,
+			Deps:          deps,
+			Command:       command,
+			Args:          args,
+			CaptureStdout: true,
+			Pass:          2,
+		}
+		if generated[output] {
+			step.CheckOutput = journalSyntaxCheck(cfg, output)
+		}
+		steps = append(steps, step)
+	}
+	return steps
+}
+
+// journalSyntaxCheck returns a check that a generated journal can be read by
+// hledger. An unreadable one would break every report, and the planning of
+// the next build, which reads the main journal's includes.
+func journalSyntaxCheck(cfg *config.Config, output string) func(context.Context, []byte) error {
+	return func(ctx context.Context, data []byte) error {
+		dir := filepath.Join(cfg.ProjectRoot, filepath.Dir(filepath.FromSlash(output)))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		// Next to the real output, so that relative includes in it resolve.
+		tmp, err := os.CreateTemp(dir, ".hledger-build-check-*.journal")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = os.Remove(tmp.Name()) }()
+		if _, err := tmp.Write(data); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+		if err := tmp.Close(); err != nil {
+			return err
+		}
+		_, err = discovery.Files(ctx, cfg.HledgerBinary, cfg.ProjectRoot, "-f", tmp.Name())
+		return err
+	}
+}
+
+// customCommand resolves a custom report's script. "hledger" means the
+// configured hledger binary, run with -n so a hledger.conf can't change the
+// result.
+func customCommand(cfg *config.Config, script string, args []string) (string, []string) {
+	if script == "hledger" {
+		return cfg.HledgerBinary, slices.Concat([]string{"-n"}, args)
+	}
+	return script, args
 }
 
 // resolveCustomOutput normalises a custom report output to a project-root-relative path.
@@ -434,31 +258,4 @@ func resolveCustomOutput(reportsDir, output string) string {
 		return output[2:]
 	}
 	return reportsDir + "/" + output
-}
-
-// applyTemplateSlice applies varsubst.Apply to each element of slice.
-func applyTemplateSlice(slice []string, vars map[string]string) []string {
-	out := make([]string, len(slice))
-	for i, s := range slice {
-		out[i] = varsubst.Apply(s, vars)
-	}
-	return out
-}
-
-// cloneSlice returns a shallow copy of s.
-func cloneSlice(s []string) []string {
-	c := make([]string, len(s))
-	copy(c, s)
-	return c
-}
-
-// filterOut returns a new slice with every occurrence of val removed.
-func filterOut(slice []string, val string) []string {
-	out := make([]string, 0, len(slice))
-	for _, s := range slice {
-		if s != val {
-			out = append(out, s)
-		}
-	}
-	return out
 }

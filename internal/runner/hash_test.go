@@ -31,11 +31,11 @@ func TestComputeHash_Determinism(t *testing.T) {
 		Cwd:     dir,
 	}
 
-	h1, err := ComputeHash(step)
+	h1, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("first hash: %v", err)
 	}
-	h2, err := ComputeHash(step)
+	h2, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("second hash: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestComputeHash_Determinism(t *testing.T) {
 	step2 := step
 	step2.Args = append([]string(nil), step.Args...)
 	step2.Args[0] = "-f2"
-	h3, err := ComputeHash(step2)
+	h3, err := ComputeHash(step2, "")
 	if err != nil {
 		t.Fatalf("third hash: %v", err)
 	}
@@ -75,11 +75,11 @@ func TestComputeHash_DepOrdering(t *testing.T) {
 	s2 := base
 	s2.Deps = []string{b, a} // reversed order
 
-	h1, err := ComputeHash(s1)
+	h1, err := ComputeHash(s1, "")
 	if err != nil {
 		t.Fatalf("s1 hash: %v", err)
 	}
-	h2, err := ComputeHash(s2)
+	h2, err := ComputeHash(s2, "")
 	if err != nil {
 		t.Fatalf("s2 hash: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestComputeHash_DepContentChange(t *testing.T) {
 		Cwd:     dir,
 	}
 
-	h1, err := ComputeHash(step)
+	h1, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("first hash: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestComputeHash_DepContentChange(t *testing.T) {
 		t.Fatalf("overwrite dep: %v", err)
 	}
 
-	h2, err := ComputeHash(step)
+	h2, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("second hash: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestComputeHash_ScriptImplicitDep(t *testing.T) {
 		Cwd:     dir,
 	}
 
-	h1, err := ComputeHash(step)
+	h1, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("first hash: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestComputeHash_ScriptImplicitDep(t *testing.T) {
 		t.Fatalf("update script: %v", err)
 	}
 
-	h2, err := ComputeHash(step)
+	h2, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("second hash: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestComputeHash_SystemBinaryNotHashed(t *testing.T) {
 		Cwd:     dir,
 	}
 
-	if _, err := ComputeHash(step); err != nil {
+	if _, err := ComputeHash(step, ""); err != nil {
 		t.Fatalf("ComputeHash with system binary: %v", err)
 	}
 }
@@ -197,7 +197,7 @@ func TestComputeHash_MissingDep(t *testing.T) {
 		Cwd:     dir,
 	}
 
-	h, err := ComputeHash(step)
+	h, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("expected no error for missing dep, got: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestComputeHash_MissingDep(t *testing.T) {
 
 	// A second call with the same missing dep must produce the same hash
 	// (sentinel is stable).
-	h2, err := ComputeHash(step)
+	h2, err := ComputeHash(step, "")
 	if err != nil {
 		t.Fatalf("second hash: %v", err)
 	}
@@ -234,11 +234,11 @@ func TestComputeHash_CwdAffectsHash(t *testing.T) {
 	s2 := base
 	s2.Cwd = "sources/chase"
 
-	h1, err := ComputeHash(s1)
+	h1, err := ComputeHash(s1, "")
 	if err != nil {
 		t.Fatalf("h1: %v", err)
 	}
-	h2, err := ComputeHash(s2)
+	h2, err := ComputeHash(s2, "")
 	if err != nil {
 		t.Fatalf("h2: %v", err)
 	}
@@ -266,9 +266,42 @@ func TestComputeHash_DupDepsDeduped(t *testing.T) {
 		Cwd:     dir,
 	}
 
-	h1, _ := ComputeHash(s1)
-	h2, _ := ComputeHash(s2)
+	h1, _ := ComputeHash(s1, "")
+	h2, _ := ComputeHash(s2, "")
 	if h1 != h2 {
 		t.Errorf("duplicate dep changed hash: %q != %q", h1, h2)
+	}
+}
+
+// TestComputeHash_ToolchainAffectsHash verifies that a different toolchain
+// (eg a newer hledger) changes the hash, so upgrades rebuild everything.
+func TestComputeHash_ToolchainAffectsHash(t *testing.T) {
+	step := Step{Command: "hledger", Args: []string{"print"}}
+	h1, err := ComputeHash(step, "hledger 1.99.6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2, err := ComputeHash(step, "hledger 2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1 == h2 {
+		t.Error("expected different hashes for different toolchains")
+	}
+}
+
+// TestIsLocalFilePath covers Unix and Windows relative paths and bare names.
+func TestIsLocalFilePath(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"./preprocess":      true,
+		"../shared/convert": true,
+		`.\preprocess.bat`:  true,
+		`..\convert.ps1`:    true,
+		"hledger":           false,
+		"/usr/bin/python3":  false,
+	} {
+		if got := isLocalFilePath(cmd); got != want {
+			t.Errorf("isLocalFilePath(%q) = %v, want %v", cmd, got, want)
+		}
 	}
 }

@@ -49,7 +49,7 @@ portion from `liabilities:mortgage` into an expense account:
 
 ```sh
 hledger-interest \
-  -f 2014.journal \
+  -f main.journal \
   --source='expenses:mortgage interest' \
   --target=liabilities:mortgage \
   --annual=0.02 \
@@ -72,46 +72,35 @@ After this entry lands, the £100 payment correctly reduces the principal by
 
 ## Automating with hledger-build
 
-There is a circular dependency: `hledger-interest` reads your year journal,
-but the year journal includes the interest file that `hledger-interest`
-generates. hledger-build solves this with `dyngen = true`, which breaks the
-cycle in the dependency graph.
+There is a circular dependency: `hledger-interest` reads your journal, but the
+journal includes the interest transactions that `hledger-interest` generates.
+hledger-build notices when `main.journal` includes a custom report's output:
+it keeps that file out of the report's own dependencies, and builds it before
+every other report.
 
-The pattern requires:
-
-1. The generated interest file lives in `reports/` (where hledger-build writes
-   step outputs).
-2. Your year journal includes `reports/{year}-mortgage-interest.journal`.
-3. Empty stub files bootstrap the first run.
-
-**Step 1 — add the include to each year journal:**
+**Step 1 — include the generated file from `main.journal`:**
 
 ```ledger
-; 2014.journal
-include commodities.journal
-include sources/_manual/2014/*.journal
-include sources/2014-imports.journal
-include reports/2014-mortgage-interest.journal
+; main.journal
+...
+include reports/mortgage-interest.journal
 ```
 
-**Step 2 — create empty stubs** (once, to satisfy hledger's include parser on
-the first build):
+**Step 2 — create an empty stub** (once, so hledger can read `main.journal`
+before the first build):
 
 ```sh
-touch reports/2014-mortgage-interest.journal
-touch reports/2015-mortgage-interest.journal
-# one per year
+touch reports/mortgage-interest.journal
 ```
 
-**Step 3 — add a script** at your project root that filters out previously
-generated interest before recomputing (prevents double-counting on re-runs):
+**Step 3 — write `mortgage-interest.sh`** in your project root. It reads every
+transaction except the generated ones, so its output never feeds back into
+itself:
 
 ```sh
-# mortgage-interest.sh
 #!/bin/sh
-year=$1
 echo ";; This is an auto-generated file, do not edit"
-hledger print -f "${year}.journal" 'not:desc: interest for' \
+hledger -n print -f main.journal 'not:desc:interest for' \
   | hledger-interest \
       --source='expenses:mortgage interest' \
       --target=liabilities:mortgage \
@@ -126,21 +115,13 @@ Make it executable: `chmod +x mortgage-interest.sh`.
 
 ```toml
 [[custom_reports]]
-name   = "mortgage-interest"
-output = "{year}-mortgage-interest.journal"
+name   = "mortgage"
+output = "mortgage-interest.journal"
 script = "./mortgage-interest.sh"
-years  = "all"
-dyngen = true
-args   = ["{year}"]
 ```
 
-`dyngen = true` tells hledger-build that `reports/{year}-mortgage-interest.journal`
-is both an input (included by the year journal) and the output of this step,
-and removes it from its own dependency list. The topological sort ensures the
-interest file for each year is regenerated before any report or closing-balance
-step that reads from that year's journal.
-
-Run `hledger-build run` whenever your data changes.
+hledger-build regenerates the interest file whenever your data changes, then
+rebuilds every report that reads `main.journal`.
 
 ## Remortgage: changing the interest rate
 
@@ -169,5 +150,4 @@ effective date:
 ```
 
 Update `--annual-schedule` in `mortgage-interest.sh` whenever you remortgage
-and re-run `hledger-build run` to regenerate the interest journals for all
-affected years.
+and re-run `hledger-build`: the changed script triggers a rebuild of the interest journal.

@@ -3,11 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
@@ -19,12 +20,14 @@ import (
 func newCheckCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "check",
-		Short: "Validate all year journals with --strict",
-		Long: `Runs 'hledger --strict check' against every year journal to catch
-undeclared accounts/commodities and balance assertion failures.
+		Short: "Validate the main journal with --strict",
+		Long: `Runs 'hledger --strict check' on the main journal to catch undeclared
+accounts/commodities, balance assertion failures and lot errors, then warns
+about any transactions still in expenses:unknown.
 
-Set check_query in hledger-build.toml to scope the check to a subset of
-transactions (passed as a query argument to 'hledger check').`,
+Set checks in hledger-build.toml to run more of hledger's checks, eg
+checks = ["ordereddates", "recentassertions"]. An entry can also be an
+assert rule, eg "assert none daily type:A balance:<0".`,
 		RunE:         func(cmd *cobra.Command, args []string) error { return runCheck(cmd.Context()) },
 		SilenceUsage: true,
 	}
@@ -38,92 +41,75 @@ func runCheck(ctx context.Context) error {
 	if err := checkHledgerVersion(ctx, cfg.HledgerBinary); err != nil {
 		return err
 	}
-	if cfg.FirstYear == 0 || cfg.CurrentYear == 0 {
-		if !flagQuiet {
-			fmt.Println("No years discovered; nothing to check.")
-		}
-		return nil
+	if _, err := os.Stat(filepath.Join(cfg.ProjectRoot, cfg.MainJournal)); err != nil {
+		return fmt.Errorf("%s not found; create it or set main_journal in hledger-build.toml", cfg.MainJournal)
 	}
 
-	var failed []string
-	for year := cfg.FirstYear; year <= cfg.CurrentYear; year++ {
-		yearStr := strconv.Itoa(year)
-		journalFile := yearStr + ".journal"
-
-		if err := runHledgerCheck(ctx, cfg, journalFile); err != nil {
-			failed = append(failed, yearStr)
-		}
-
-		if flagFailFast && len(failed) > 0 {
-			break
-		}
-	}
-
-	// Also check all.journal if it exists.
-	if _, err := os.Stat(filepath.Join(cfg.ProjectRoot, "all.journal")); err == nil {
-		if err := runHledgerCheck(ctx, cfg, "all.journal"); err != nil {
-			failed = append(failed, "all")
-		}
-	}
-
-	if len(failed) > 0 {
-		return fmt.Errorf("check failed for: %s", strings.Join(failed, ", "))
+	if err := runHledgerCheck(ctx, cfg); err != nil {
+		return fmt.Errorf("check failed for %s", cfg.MainJournal)
 	}
 	if !flagQuiet {
 		_, _ = color.New(color.FgGreen, color.Bold).Println("\nAll checks passed.")
 	}
-
-	// Warn about any remaining expenses:unknown transactions.
-	var journals []string
-	for year := cfg.FirstYear; year <= cfg.CurrentYear; year++ {
-		journals = append(journals, strconv.Itoa(year)+".journal")
-	}
-	if _, err := os.Stat(filepath.Join(cfg.ProjectRoot, "all.journal")); err == nil {
-		journals = append(journals, "all.journal")
-	}
-	warnUnknownExpenses(ctx, cfg, journals)
-
+	warnUnknownExpenses(ctx, cfg)
 	return nil
 }
 
-// warnUnknownExpenses prints a yellow warning for any journal that contains
-// expenses:unknown transactions, suggesting 'hledger-build categorize'.
-func warnUnknownExpenses(ctx context.Context, cfg *config.Config, journals []string) {
-	var withUnknown []string
-	for _, j := range journals {
-		cmd := exec.CommandContext(ctx, cfg.HledgerBinary, "-f", j, "print", "expenses:unknown")
-		cmd.Dir = cfg.ProjectRoot
-		out, err := cmd.Output()
-		if err == nil && len(strings.TrimSpace(string(out))) > 0 {
-			withUnknown = append(withUnknown, j)
-		}
-	}
-	if len(withUnknown) == 0 {
+// warnUnknownExpenses prints a yellow warning, with a count per year, if the
+// main journal contains expenses:unknown postings, suggesting
+// 'hledger-build categorize'.
+func warnUnknownExpenses(ctx context.Context, cfg *config.Config) {
+	cmd := exec.CommandContext(ctx, cfg.HledgerBinary,
+		"-n", "-f", cfg.MainJournal, "register", "expenses:unknown", "-O", "csv")
+	cmd.Dir = cfg.ProjectRoot
+	out, err := cmd.Output()
+	if err != nil {
 		return
 	}
-	if !flagQuiet {
-		_, _ = color.New(color.FgYellow, color.Bold).Printf(
-			"\nWarning: expenses:unknown transactions found in: %s\n",
-			strings.Join(withUnknown, ", "),
-		)
-		fmt.Println("Run 'hledger-build categorize' to assign them.")
+	records, err := csv.NewReader(bytes.NewReader(out)).ReadAll()
+	if err != nil || len(records) == 0 {
+		return
 	}
+	dateCol := slices.Index(records[0], "date")
+	if dateCol < 0 {
+		return
+	}
+	counts := map[string]int{}
+	var years []string
+	for _, rec := range records[1:] {
+		if dateCol >= len(rec) || len(rec[dateCol]) < 4 {
+			continue
+		}
+		year := rec[dateCol][:4]
+		if counts[year] == 0 {
+			years = append(years, year)
+		}
+		counts[year]++
+	}
+	if len(years) == 0 || flagQuiet {
+		return
+	}
+	parts := make([]string, len(years))
+	for i, y := range years {
+		parts[i] = fmt.Sprintf("%s (%d)", y, counts[y])
+	}
+	_, _ = color.New(color.FgYellow, color.Bold).Printf(
+		"\nWarning: expenses:unknown postings found in: %s\n", strings.Join(parts, ", "))
+	fmt.Println("Run 'hledger-build unknown' to list them, or 'hledger-build categorize' to assign them interactively.")
 }
 
-// runHledgerCheck runs `hledger -f journalFile --strict check [check_query]`.
-func runHledgerCheck(ctx context.Context, cfg *config.Config, journalFile string) error {
-	args := []string{"-f", journalFile, "--strict", "check"}
-	if cfg.CheckQuery != "" {
-		args = append(args, cfg.CheckQuery)
-	}
+// runHledgerCheck runs `hledger -n -f MAIN --strict check [CHECKS...]`.
+func runHledgerCheck(ctx context.Context, cfg *config.Config) error {
+	args := slices.Concat([]string{"-n", "-f", cfg.MainJournal, "--strict", "check"}, cfg.Checks)
 
 	cmd := exec.CommandContext(ctx, cfg.HledgerBinary, args...)
+	cmd.Dir = cfg.ProjectRoot
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
 		if !flagQuiet {
-			_, _ = color.New(color.FgRed, color.Bold).Printf("✗ %s\n", journalFile)
+			_, _ = color.New(color.FgRed, color.Bold).Printf("✗ %s\n", cfg.MainJournal)
 			if stderr.Len() > 0 {
 				_, _ = fmt.Fprintf(os.Stderr, "%s\n", strings.TrimSpace(stderr.String()))
 			}
@@ -133,7 +119,7 @@ func runHledgerCheck(ctx context.Context, cfg *config.Config, journalFile string
 
 	if !flagQuiet {
 		_, _ = color.New(color.FgGreen).Printf("✓")
-		fmt.Printf(" %s\n", journalFile)
+		fmt.Printf(" %s\n", cfg.MainJournal)
 	}
 	return nil
 }

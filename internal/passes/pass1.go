@@ -2,24 +2,43 @@
 package passes
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/ratoru/hledger-build/internal/config"
+	"github.com/ratoru/hledger-build/internal/discovery"
 	"github.com/ratoru/hledger-build/internal/runner"
 )
 
-// GeneratePass1Steps generates all ingest pipeline steps (Pass 1) for every
-// discovered source. Each step transforms input files (raw → cleaned → journal)
-// for a specific source+stage+year+file combination.
-func GeneratePass1Steps(cfg *config.Config) ([]runner.Step, error) {
+// Script names that hledger-build looks for in a source directory.
+const (
+	preprocessScript = "preprocess"
+	convertScript    = "convert"
+)
+
+// GeneratePass1Steps generates the ingest steps (Pass 1) for every discovered
+// source. Each source's files go through a fixed pipeline:
+//
+//	raw/{year}/FILE  →[preprocess]→  cleaned/{year}/FILE  →[convert]→  journal/{year}/BASE.journal
+//
+// preprocess runs only if the source directory has a preprocess script.
+// convert is hledger with the source's main.rules, or the source's convert
+// script if it has one. Without a convert script only *.csv files are read;
+// with one, every file in raw/{year}/ except hidden ones.
+func GeneratePass1Steps(ctx context.Context, cfg *config.Config) ([]runner.Step, error) {
+	if cfg.FirstYear == 0 && cfg.CurrentYear == 0 {
+		return nil, nil
+	}
+	rulesDeps := map[string][]string{} // rules file → the rules files it reads
 	var steps []runner.Step
 	for _, sourceName := range cfg.DiscoveredSources {
-		srcSteps, err := generateSourceSteps(cfg, sourceName)
+		srcSteps, err := sourceSteps(ctx, cfg, sourceName, rulesDeps)
 		if err != nil {
 			return nil, fmt.Errorf("source %q: %w", sourceName, err)
 		}
@@ -28,328 +47,176 @@ func GeneratePass1Steps(cfg *config.Config) ([]runner.Step, error) {
 	return steps, nil
 }
 
-// generateSourceSteps produces all steps for one source directory across all
-// pipeline stages and years.
-func generateSourceSteps(cfg *config.Config, sourceName string) ([]runner.Step, error) {
-	pipeline := effectivePipeline(cfg, sourceName)
-
-	mainRulesFile, allRulesFiles, err := config.DiscoverRulesFiles(cfg.ProjectRoot, cfg.Directories, sourceName)
-	if err != nil {
-		return nil, fmt.Errorf("discovering rules: %w", err)
-	}
-
-	override := cfg.Sources[sourceName]
-
-	// sourceDir is relative to the project root (used as Cwd for local scripts).
-	sourceDir := filepath.ToSlash(filepath.Join(cfg.Directories.Sources, sourceName))
-	// absSourceDir is used for on-disk operations (globbing, script existence checks).
-	absSourceDir := filepath.Join(cfg.ProjectRoot, cfg.Directories.Sources, filepath.FromSlash(sourceName))
-
-	var steps []runner.Step
-
-	// overrideInputDir carries the effective input directory of a skipped stage
-	// forward to the next stage so the pipeline stays connected when an optional
-	// stage is absent.
-	overrideInputDir := ""
-
-	// latestStepOutputs holds the Output paths (project-root-relative) produced
-	// by the most recent stage that actually generated steps. Passed to the next
-	// stage so it can derive its inputs without requiring the output directory to
-	// already exist on disk.
-	var latestStepOutputs []string
-
-	for _, stage := range pipeline {
-		effectiveInputDir := stage.InputDir
-		if overrideInputDir != "" {
-			effectiveInputDir = overrideInputDir
-			overrideInputDir = ""
-		}
-
-		resolvedScript, scriptExists := resolveStageScript(stage.Script, absSourceDir)
-
-		if !scriptExists {
-			if stage.Optional {
-				// Stage skipped; next stage should read from where this stage
-				// would have read from (not from its non-existent output).
-				overrideInputDir = effectiveInputDir
-				continue
-			}
-			return nil, fmt.Errorf("stage %q: required script %q not found in %s",
-				stage.Name, stage.Script, absSourceDir)
-		}
-		// Use the resolved script command (may include a Windows file extension).
-		stage.Script = resolvedScript
-
-		stageSteps, err := generateStageSteps(
-			cfg, sourceName, sourceDir, absSourceDir,
-			stage, effectiveInputDir, mainRulesFile, allRulesFiles, override.ExtraDeps,
-			latestStepOutputs,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("stage %q: %w", stage.Name, err)
-		}
-		steps = append(steps, stageSteps...)
-
-		// Record this stage's outputs so the next stage can use them directly
-		// instead of globbing the filesystem.
-		latestStepOutputs = nil
-		for _, s := range stageSteps {
-			latestStepOutputs = append(latestStepOutputs, s.Output)
-		}
-	}
-
-	return steps, nil
+// source describes one source directory, as the steps for its files need it.
+type source struct {
+	name       string
+	dir        string // project-root-relative, slash-separated
+	absDir     string
+	preprocess string // "./preprocess" (or a Windows variant), or ""
+	convert    string // "./convert" (or a Windows variant), or ""
+	extraDeps  []string
 }
 
-// generateStageSteps generates one Step per matching input file for a pipeline
-// stage, iterating over every year in [cfg.FirstYear, cfg.CurrentYear].
-//
-// upstreamInputs, when non-nil, provides the project-root-relative output paths
-// from the preceding pipeline stage. They are used directly as inputs instead of
-// globbing the filesystem, so the pipeline can be fully planned from raw/ files
-// alone without requiring intermediate directories to exist on disk.
-func generateStageSteps(
-	cfg *config.Config,
-	sourceName, sourceDir, absSourceDir string,
-	stage config.Pipeline,
-	effectiveInputDir string,
-	mainRulesFile string, allRulesFiles, extraDeps []string,
-	upstreamInputs []string,
+// sourceSteps returns the steps for every input file of one source.
+func sourceSteps(
+	ctx context.Context, cfg *config.Config, sourceName string, rulesDeps map[string][]string,
 ) ([]runner.Step, error) {
-	if cfg.FirstYear == 0 && cfg.CurrentYear == 0 {
-		return nil, nil
+	src := source{
+		name:   sourceName,
+		dir:    cfg.Directories.Sources + "/" + sourceName,
+		absDir: filepath.Join(cfg.ProjectRoot, cfg.Directories.Sources, filepath.FromSlash(sourceName)),
+	}
+	src.preprocess = findScript(src.absDir, preprocessScript)
+	src.convert = findScript(src.absDir, convertScript)
+	for _, dep := range cfg.Sources[sourceName].ExtraDeps {
+		src.extraDeps = append(src.extraDeps, src.dir+"/"+filepath.ToSlash(dep))
 	}
 
 	var steps []runner.Step
-
 	for year := cfg.FirstYear; year <= cfg.CurrentYear; year++ {
 		yearStr := strconv.Itoa(year)
-
-		var absInputs []string
-		if upstreamInputs != nil {
-			// Derive inputs from the previous stage's outputs for this year.
-			// Upstream paths have the form:
-			//   {sources}/{sourceName}/{effectiveInputDir}/{year}/{file}
-			prefix := cfg.Directories.Sources + "/" + sourceName + "/" + effectiveInputDir + "/" + yearStr + "/"
-			for _, out := range upstreamInputs {
-				if strings.HasPrefix(out, prefix) {
-					absInputs = append(absInputs, filepath.Join(cfg.ProjectRoot, filepath.FromSlash(out)))
-				}
-			}
-		} else {
-			globPat := filepath.Join(absSourceDir, effectiveInputDir, yearStr, stage.InputGlob)
-			matches, err := filepath.Glob(globPat)
-			if err != nil {
-				return nil, fmt.Errorf("glob %q: %w", globPat, err)
-			}
-			absInputs = matches
+		inputs, err := rawInputs(filepath.Join(src.absDir, cfg.Directories.Raw, yearStr), src.convert != "")
+		if err != nil {
+			return nil, err
 		}
-
-		for _, absInput := range absInputs {
-			inputRel, err := filepath.Rel(cfg.ProjectRoot, absInput)
-			if err != nil {
-				return nil, err
+		for _, name := range inputs {
+			input := src.dir + "/" + cfg.Directories.Raw + "/" + yearStr + "/" + name
+			if src.preprocess != "" {
+				cleaned := src.dir + "/" + cfg.Directories.Cleaned + "/" + yearStr + "/" + name
+				steps = append(steps, scriptStep(src, src.preprocess, input, cleaned, false))
+				input = cleaned
 			}
-			inputRel = filepath.ToSlash(inputRel)
-
-			base := strings.TrimSuffix(filepath.Base(absInput), filepath.Ext(absInput))
-			outputRel := filepath.ToSlash(filepath.Join(
-				cfg.Directories.Sources, sourceName,
-				stage.OutputDir, yearStr,
-				base+stage.OutputExt,
-			))
-
-			step, err := buildStep(
-				cfg, sourceDir, absSourceDir,
-				stage, inputRel, outputRel,
-				mainRulesFile, allRulesFiles, extraDeps,
-			)
+			base := strings.TrimSuffix(name, filepath.Ext(name))
+			output := src.dir + "/" + cfg.Directories.Journal + "/" + yearStr + "/" + base + ".journal"
+			if src.convert != "" {
+				steps = append(steps, scriptStep(src, src.convert, input, output, true))
+				continue
+			}
+			step, err := hledgerConvertStep(ctx, cfg, src, input, output, rulesDeps)
 			if err != nil {
 				return nil, err
 			}
 			steps = append(steps, step)
 		}
 	}
-
 	return steps, nil
 }
 
-// buildStep constructs a runner.Step for a single input file.
-func buildStep(
-	cfg *config.Config,
-	sourceDir, absSourceDir string,
-	stage config.Pipeline,
-	inputRel, outputRel string,
-	mainRulesFile string, allRulesFiles, extraDeps []string,
+// rawInputs lists the input file names in a raw/{year} directory, sorted:
+// *.csv files, or with anyType every file except hidden ones. A missing
+// directory has none.
+func rawInputs(dir string, anyType bool) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if anyType || strings.EqualFold(filepath.Ext(name), ".csv") {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// scriptStep runs a source's preprocess or convert script on input, from the
+// source directory, capturing its stdout as output. The script itself is a
+// dependency too (see runner.ComputeHash).
+func scriptStep(src source, script, input, output string, isJournal bool) runner.Step {
+	return runner.Step{
+		ID:              output,
+		Output:          output,
+		Deps:            slices.Concat([]string{input}, src.extraDeps),
+		Command:         script,
+		Args:            []string{strings.TrimPrefix(input, src.dir+"/")},
+		Cwd:             src.dir,
+		CaptureStdout:   true,
+		Pass:            1,
+		IsIngestJournal: isJournal,
+		Source:          src.name,
+	}
+}
+
+// hledgerConvertStep converts a CSV file with hledger:
+// `hledger -n [-f commodities.journal] -f INPUT [--rules RULES] print`.
+// The rules are the file's own BASE.csv.rules if the source has one, or else
+// the source's main.rules. The rules files hledger reads (with their
+// includes) are dependencies. -n stops a hledger.conf file from changing the
+// output; commodities.journal, if present, gives the output its number
+// formats.
+func hledgerConvertStep(
+	ctx context.Context, cfg *config.Config, src source, input, output string, rulesDeps map[string][]string,
 ) (runner.Step, error) {
-	var cmd string
-	var args []string
-	var cwd string
+	rules := config.MainRulesFile(cfg.ProjectRoot, cfg.Directories, src.name)
+	base := strings.TrimSuffix(filepath.Base(input), filepath.Ext(input))
+	if perFile := src.dir + "/" + base + ".csv.rules"; fileExists(cfg.ProjectRoot, perFile) {
+		rules = perFile
+	}
 
-	// The input file is always a dependency.
-	deps := []string{inputRel}
-
-	if stage.Script == "hledger" { //nolint:nestif // hledger vs script path diverge with per-file rules and deps; complexity is inherent
-		cmd = cfg.HledgerBinary
-
-		// Check for a per-file rules override: <sourceDir>/<basename>.csv.rules.
-		base := strings.TrimSuffix(
-			filepath.Base(filepath.FromSlash(inputRel)),
-			filepath.Ext(filepath.FromSlash(inputRel)),
-		)
-		perFileAbs := filepath.Join(absSourceDir, base+".csv.rules")
-		effectiveRules := mainRulesFile
-		if _, err := os.Stat(perFileAbs); err == nil {
-			perFileRel, err := filepath.Rel(cfg.ProjectRoot, perFileAbs)
+	deps := []string{input}
+	args := []string{"-n"}
+	if fileExists(cfg.ProjectRoot, "commodities.journal") {
+		args = append(args, "-f", "commodities.journal")
+		deps = append(deps, "commodities.journal")
+	}
+	args = append(args, "-f", input)
+	if rules != "" {
+		args = append(args, "--rules", rules)
+		rd, ok := rulesDeps[rules]
+		if !ok {
+			var err error
+			rd, err = discovery.RulesFiles(ctx, cfg.HledgerBinary, cfg.ProjectRoot, rules)
 			if err != nil {
 				return runner.Step{}, err
 			}
-			effectiveRules = filepath.ToSlash(perFileRel)
-			deps = append(deps, effectiveRules)
+			for i, d := range rd {
+				rd[i] = filepath.ToSlash(d)
+			}
+			rulesDeps[rules] = rd
 		}
-
-		commoditiesFile := "commodities.journal"
-		if _, err := os.Stat(filepath.Join(cfg.ProjectRoot, commoditiesFile)); err != nil {
-			commoditiesFile = ""
-		} else {
-			deps = append(deps, commoditiesFile)
-		}
-		args = buildHledgerArgs(inputRel, effectiveRules, commoditiesFile)
-		cwd = "" // run from project root (inherits process working directory)
-		// All main.rules files are deps so any change triggers a rebuild.
-		deps = append(deps, allRulesFiles...)
-	} else {
-		cmd = stage.Script
-		// Pass the input file relative to the source directory (the cwd).
-		absInput := filepath.Join(cfg.ProjectRoot, filepath.FromSlash(inputRel))
-		inputRelToSource, err := filepath.Rel(absSourceDir, absInput)
-		if err != nil {
-			return runner.Step{}, fmt.Errorf("computing input path relative to source dir: %w", err)
-		}
-		args = []string{filepath.ToSlash(inputRelToSource)}
-		cwd = sourceDir
+		deps = append(deps, rd...)
 	}
-
-	// Extra deps are specified relative to the source directory.
-	for _, dep := range extraDeps {
-		depRel := filepath.ToSlash(filepath.Join(sourceDir, dep))
-		deps = append(deps, depRel)
-	}
+	args = append(args, "print")
 
 	return runner.Step{
-		ID:              outputRel,
-		Output:          outputRel,
-		Deps:            deps,
-		Command:         cmd,
+		ID:              output,
+		Output:          output,
+		Deps:            slices.Concat(deps, src.extraDeps),
+		Command:         cfg.HledgerBinary,
 		Args:            args,
-		Cwd:             cwd,
 		CaptureStdout:   true,
 		Pass:            1,
-		IsIngestJournal: stage.OutputExt == ".journal",
+		IsIngestJournal: true,
+		Source:          src.name,
 	}, nil
 }
 
-// buildHledgerArgs constructs the hledger arguments for CSV→journal conversion
-// via `hledger [-f <commodities>] -f <input> [--rules r] print`.
-// commoditiesFile, when non-empty, is prepended as a leading -f so that
-// commodity format declarations (e.g. decimal separators) are applied when
-// formatting the output journal.
-func buildHledgerArgs(inputRel string, rulesFile string, commoditiesFile string) []string {
-	var args []string
-	if commoditiesFile != "" {
-		args = append(args, "-f", commoditiesFile)
-	}
-	args = append(args, "-f", inputRel)
-	if rulesFile != "" {
-		args = append(args, "--rules", rulesFile)
-	}
-	args = append(args, "print")
-	return args
-}
-
-// effectivePipeline returns the ordered pipeline stages for a given source,
-// incorporating source-specific full overrides or extra-stage splices.
-func effectivePipeline(cfg *config.Config, sourceName string) []config.Pipeline {
-	override, hasOverride := cfg.Sources[sourceName]
-
-	// A full pipeline override replaces the default entirely.
-	if hasOverride && len(override.Pipeline) > 0 {
-		return override.Pipeline
-	}
-
-	// Copy the default pipeline so we never mutate cfg.
-	result := make([]config.Pipeline, len(cfg.Pipeline))
-	copy(result, cfg.Pipeline)
-
-	if !hasOverride || len(override.ExtraStages) == 0 {
-		return result
-	}
-
-	// Splice each extra stage after its named target stage.
-	for _, extra := range override.ExtraStages {
-		extraStage := config.Pipeline{
-			Name:      extra.Name,
-			Script:    extra.Script,
-			InputDir:  extra.InputDir,
-			InputGlob: extra.InputGlob,
-			OutputDir: extra.OutputDir,
-			OutputExt: extra.OutputExt,
-			Optional:  false, // extra stages are required by default
-		}
-
-		insertPos := len(result) // default: append at end
-		for i, s := range result {
-			if s.Name == extra.After {
-				insertPos = i + 1
-				break
-			}
-		}
-
-		// Safe insert (avoids aliasing the backing array).
-		newResult := make([]config.Pipeline, 0, len(result)+1)
-		newResult = append(newResult, result[:insertPos]...)
-		newResult = append(newResult, extraStage)
-		newResult = append(newResult, result[insertPos:]...)
-		result = newResult
-	}
-
-	return result
-}
-
-// resolveStageScript returns the command string to use for a pipeline stage.
-// Bare binary names (including "hledger") are returned as-is with found=true
-// since PATH availability is assumed and checked at runtime.
-// Local scripts (starting with "./" etc.) are stat-checked in absSourceDir;
-// on Windows, .bat, .cmd, and .ps1 extensions are also tried so that
-// Windows-style scripts are discovered when Script is configured without an
-// extension (e.g. "./preprocess" finds "./preprocess.bat").
-// Returns ("", false) if a local script cannot be found under any tried name.
-func resolveStageScript(script, absSourceDir string) (string, bool) {
-	if !isLocalScript(script) {
-		// Bare binary name or "hledger" — assumed available via PATH.
-		return script, true
-	}
-	base := filepath.Join(absSourceDir, filepath.FromSlash(script))
-	if _, err := os.Stat(base); err == nil {
-		return script, true
-	}
-	// On Windows, try common script extensions so users can name their scripts
-	// preprocess.bat / preprocess.cmd / preprocess.ps1 while keeping the
-	// config entry as "./preprocess".
+// findScript returns "./NAME" if the directory has an executable script of
+// that name, or else "". On Windows, NAME.bat, NAME.cmd and NAME.ps1 are
+// tried too.
+func findScript(dir, name string) string {
+	candidates := []string{name}
 	if runtime.GOOS == "windows" {
-		for _, ext := range []string{".bat", ".cmd", ".ps1"} {
-			if _, err := os.Stat(base + ext); err == nil {
-				return script + ext, true
-			}
+		candidates = append(candidates, name+".bat", name+".cmd", name+".ps1")
+	}
+	for _, c := range candidates {
+		if info, err := os.Stat(filepath.Join(dir, c)); err == nil && !info.IsDir() {
+			return "./" + c
 		}
 	}
-	return "", false
+	return ""
 }
 
-// isLocalScript reports whether a script value is a relative path to a local
-// file rather than a bare binary name. Accepts both Unix (./…) and Windows
-// (.\…) style prefixes.
-func isLocalScript(script string) bool {
-	return strings.HasPrefix(script, "./") || strings.HasPrefix(script, "../") ||
-		strings.HasPrefix(script, `.\\`) || strings.HasPrefix(script, `..\\`)
+// fileExists reports whether a project-root-relative path exists.
+func fileExists(projectRoot, rel string) bool {
+	_, err := os.Stat(filepath.Join(projectRoot, filepath.FromSlash(rel)))
+	return err == nil
 }

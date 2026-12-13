@@ -1,0 +1,18 @@
+# categorization.rules – assigns accounts to this source's transactions.
+# main.rules includes this file last. Add rules by hand, with
+# 'hledger-build categorize', or with an AI agent; 'hledger-build unknown'
+# lists the transactions that still need one.
+#
+# Each if rule's pattern is a case-insensitive regex (POSIX extended, plus
+# word boundaries \b \B \< \>), matched against the whole CSV record: its
+# values joined by commas. Use %FIELDNAME to match one field instead. When
+# several rules match, the last one wins.
+#   if %description ^spotify
+#     account2 expenses:entertainment
+#     comment  subscription:
+
+if PAYROLL
+  account2 revenue:salary
+
+if GROCERY
+  account2 expenses:food:groceries

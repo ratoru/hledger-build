@@ -1,12 +1,12 @@
 ; accounts.journal – account declarations.
-; Docs: https://hledger.org/1.51/hledger.html#account-directive
+; Docs: https://hledger.org/hledger.html#account-directive
 ;
 ; These directives declare your chart of accounts. They enable:
 ;   - balancesheet, incomestatement, cashflow reports (via type: tags)
 ;   - consistent display order in all reports
 ;   - strict-mode validation (-s/--strict) to catch mis-spelled account names
 ;
-; Include this file in every year journal alongside commodities.journal.
+; main.journal includes this file.
 ; Subaccounts inherit their parent's type, so you only need type: on parents.
 ;
 ; Adjust account names to match your setup and add subaccounts as needed.
@@ -34,15 +34,17 @@ account assets:mybank:checking
 account assets:mybank:savings
 
 account assets:pension:vanguard
+account assets:brokerage
 
 account liabilities:creditcard
 
 account equity:opening balances
-account equity:opening/closing balances
 account equity:unrealized_pnl
 
 account revenue:salary
 account revenue:interest
+; Gain (G): hledger posts the capital gains it calculates for lot sales here.
+account revenue:gains   ; type: G
 
 account expenses:food
 account expenses:food:groceries

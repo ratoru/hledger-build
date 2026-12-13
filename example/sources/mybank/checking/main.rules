@@ -6,9 +6,9 @@
 # Skip the header row (the first line of the CSV export).
 skip 1
 
-# Map the three CSV columns to hledger field names by position (1-based).
+# Map the CSV columns to hledger field names by position (1-based).
 # Adjust these to match your bank's actual column order and headers.
-fields date, description, amount, fxcurrency, fxamount, fxcost
+fields date, description, amount
 
 # Date format used by this bank's CSV export.
 date-format %-m/%-d/%Y
@@ -26,25 +26,40 @@ account2 expenses:unknown
 # Base Currency
 currency $
 
-# ── Classification rules ──────────────────────────────────────────────────────
-# Rules are applied top-to-bottom; later matches override earlier ones.
-# Each pattern is a case-insensitive regex matched against the whole CSV record
-# (all columns joined). Use %FIELDNAME to restrict to a specific column, e.g.
-#   if %description ^PAYROLL
-#     account2 revenue:salary
+# ── Foreign currency ──────────────────────────────────────────────────────────
+# This bank puts the original currency and amount in the description, eg
+# "AMAZON DE EUR 8.50". The regex's groups capture them as \1 and \2, and
+# abs() gives the dollar amount without its sign, so the expense posting
+# becomes: 8.50 EUR @@ $10.00 (8.50 euros, which cost $10 in total).
+# To handle more currencies, add their codes to both regexes, eg (EUR|GBP),
+# and declare each one in commodities.journal.
+if %description \b(EUR) ([0-9]+\.[0-9]+)\b
+  currency2  \1
+  amount2    \2 @@ $%{abs(%amount)}
 
-if PAYROLL
-  account2 revenue:salary
+# A refund (a positive bank amount) reverses the foreign amount's sign too.
+if %description \b(EUR) ([0-9]+\.[0-9]+)\b
+& ! %amount -
+  amount2    -\2 @@ $%{abs(%amount)}
 
-if GROCERY
-  account2 expenses:food:groceries
+# ── Cleaning ──────────────────────────────────────────────────────────────────
+# Rules can tidy up the CSV's values before they become journal entries, eg
+# readable payee names. Matchers always see the original CSV values, so
+# cleaning doesn't change which categorization rules match.
+#
+# Every description in title case, without a trailing ".COM"
+# ("NETFLIX.COM" → "Netflix"). Functions nest; replace takes a regex:
+# description %{capitalize(replace(%description, "\.COM$", ""))}
+#
+# Keep part of a description with an if rule's match group
+# ("SQ *BLUE BOTTLE COFFEE #1234" → "Blue Bottle Coffee"):
+# if %description ^SQ \*(.*) #[0-9]+$
+#   description %{capitalize(\1)}
+#
+# Functions: upper, lower, capitalize, trim, replace, substr, concat, join,
+# default, abs, negate. See 'hledger help manual csv' (search "Functions").
 
-if %fxamount .
-  currency2  %fxcurrency
-  amount2    %fxamount @@ $%fxcost
-
-# Add more rules as you encounter new payees, for example:
-# if NETFLIX|SPOTIFY
-#   account2 expenses:subscriptions
-# if ATM|CASH WITHDRAWAL
-#   account2 expenses:cash
+# ── Categorization ────────────────────────────────────────────────────────────
+# The rules that assign accounts to transactions live in categorization.rules.
+# It is included last, so its rules override the defaults above.
+include categorization.rules

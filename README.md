@@ -24,9 +24,12 @@ If you'd like to dive in deeper, I recommend checking out [Further Reading](#fur
 
 ## Features
 
-- Fast, automatic builds
+- Fast, automatic, reproducible builds from raw bank CSVs
+- Built for AI coding agents: an `AGENTS.md` that teaches them to categorize and
+  clean your transactions with plain-text rules you review as a diff
+- HTML dashboards with charts, made by hledger itself
 - Additional personal financial metrics
-- Visual categorization flow
+- Investment lot tracking and capital gains, via hledger 2
 - Opinionated starter layout
 
 ## Installation
@@ -38,12 +41,11 @@ or install with Go:
 go install github.com/ratoru/hledger-build/cmd/hledger-build@latest
 ```
 
-This requires Go 1.26+ and places the binary in `~/go/bin/`. Make sure that directory is in your `PATH`.
+This requires Go 1.27+ and places the binary in `~/go/bin/`. Make sure that directory is in your `PATH`.
 
 ## Quick Start
 
-First, install the latest version of [hledger](https://hledger.org/install.html). [fzf](https://github.com/junegunn/fzf)
-is also recommended but not required.
+First, install [hledger 2](https://hledger.org/install.html) (2.0 or later).
 
 Then, run
 
@@ -52,11 +54,19 @@ Then, run
 hledger-build init
 # Run the full pipeline
 hledger-build
-# Start categorizing transactions
-hledger-build categorize
+# Browse the reports
+open reports/index.html
+# List the transactions that still need a category
+hledger-build unknown
 ```
 
-After updating `hledger-build`, run `hledger-build --force` to regenerate all files.
+Then ask a coding agent (Claude Code, Codex, ...) in the project directory to
+"categorize my uncategorized transactions". See
+[Use AI with your finances](<./docs/guides/Use AI to interact with your finances.md>).
+If you'd rather do it yourself, `hledger-build categorize` is an interactive
+alternative (needs [fzf](https://github.com/junegunn/fzf)).
+
+Upgrading hledger or `hledger-build` rebuilds everything automatically.
 
 ## Dev Setup
 

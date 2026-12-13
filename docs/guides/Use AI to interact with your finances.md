@@ -1,47 +1,124 @@
-# How to use AI to classify your transactions
+# Use AI with your finances
 
-One of the big advantages of PTA is complete data privacy.
+An AI coding agent can do the tedious parts of plain-text accounting:
+writing the rules that categorize and clean up your transactions, and digging
+through your reports for trends. hledger-build sets your project up for this, and keeps you
+in control: the agent edits text files, hledger-build validates them, and you
+review the diff before committing.
 
-If you've gone through the trouble of downloading CSV files instead
-of giving your credentials to Plaid and setting up a ledger, you care about
-privacy. But, AI can massively speed up the classification process, allowing
-you to set up and maintain your ledger with much less effort.
+## How it fits together
 
-Here are effective ways I use AI with plain-text accounting.
+`hledger-build init` writes an `AGENTS.md` file at the root of your project.
+Coding agents (Claude Code, Codex, OpenCode, Cursor and others) read it
+automatically. It tells the agent:
 
-## Review and Rule Creation (Recommended)
+- which files it may edit (each source's `categorization.rules`, and the
+  Cleaning section of its `main.rules`) and which are generated and off limits;
+- how hledger's rules work, including the details agents tend to get wrong;
+- the loop for categorizing, and how to verify each change;
+- that reviews are read-only, and which hledger queries answer common
+  questions;
+- the ground rules: never touch your original statements, ask before creating
+  accounts or editing hand-written journals, never commit.
 
-Use an open-source coding agent like [OpenCode](https://opencode.ai/docs) with
-a local model on [Ollama](https://docs.ollama.com/integrations/opencode). Then,
-you can provide a list of unknown transactions, existing accounts, and existing
-rules to the agent and ask it to classify the rest.
+You can edit `AGENTS.md` to add your own conventions, eg "Uber is always
+`expenses:transportation:rideshare`" or "I'm saving for a house; flag anything
+that slows that down."
 
-## As part of the build process
+## Choose a model: private or convenient
 
-You could add a `preprocess` step to your build process that uses an AI model
-to classify transactions before they are added to the ledger.
+Your ledger is a complete record of your financial life. Decide where it goes
+before pointing an agent at it:
 
-1. Have the AI add another column to your CSV file with the suggested account.
-   You could write a little script that passes in the CSV file and the exisitng
-   accounts as context and adds the output to the CSV file under the columnd
-   `hledger_target_account`.
-2. Then, update your column mapping to include `hledger_target_account`.
-   ```text
-   fields date, description, amount, hledger_target_account
-   ```
-3. Add a conditional override to your `rules` file. Remember that later rules
-   override earlier ones, so you can decide whether you want your other rules
-   to take precedent or not.
-   ```text
-   # ── Target Column Override ────────────────────────────────────────────────────
-   # If the CSV 'target_account' column contains at least one letter or number,
-   # it means the column is not empty. Overwrite account2 with its value.
-   if %hledger_target_account [a-zA-Z0-9]
-    account2 %hledger_target_account
-   ```
+- **A cloud model** (eg Claude, GPT) is the most capable, but the agent sends
+  what it reads (transaction descriptions, amounts, account names) to that
+  provider.
+- **A local model** keeps everything on your machine. With
+  [Ollama](https://ollama.com), `ollama launch opencode` starts the OpenCode
+  agent on a local model (Ollama can launch some other agents the same way). Pick a model with tool
+  calling and a context window of at least 64k tokens; see Ollama's
+  [OpenCode guide](https://docs.ollama.com/integrations/opencode). Small
+  models handle a few transactions at a time better than a whole year, and
+  struggle more with long multi-step tasks, so try a small batch first.
 
-This will make builds take a lot longer, and be non-deterministic, so I don't recommend it. But, if you want to get fancy, you can do it.
+Whichever you use, start from a clean git state, so the diff shows exactly
+what the agent did.
+
+## Categorize transactions
+
+Ask, for example:
+
+> Categorize my uncategorized transactions. Ask me about anything ambiguous.
+
+The agent will:
+
+1. run `hledger-build unknown` to see what's uncategorized, most frequent
+   payees first, with each transaction's CSV record;
+2. add rules to the source's `categorization.rules`;
+3. rebuild, run `hledger-build check`, and inspect
+   `git diff -- 'reports/*-all.journal'`, which shows every transaction whose
+   account changed;
+4. repeat, then summarize what it did and ask about what it couldn't decide
+   (Amazon orders, Venmo, transfers between your own accounts...).
+
+Then review it yourself:
+
+```bash
+git diff -- sources/                       # the rules it wrote
+git diff -- 'reports/*-all.journal'        # what they changed
+```
+
+Commit when you're happy. The rules are plain text, so they keep working
+without the agent: next month, most new transactions are categorized as soon
+as you run `hledger-build`, and the agent only needs to handle new payees.
+
+You can also categorize without an agent, using the interactive
+`hledger-build categorize`, or by editing `categorization.rules` while
+`hledger-build unknown` shows what's left.
+
+## Clean up descriptions
+
+Bank descriptions are often cryptic: `SQ *BLUE BOTTLE COFFEE #1234`,
+`AMZN Mktp US*2K4L1`. Ask, for example:
+
+> Clean up the transaction descriptions so the payee names are readable.
+
+The agent adds rules to the Cleaning section of each source's `main.rules`.
+hledger 2's rules can rewrite a value with functions (`capitalize`,
+`replace`, `substr`...) and with parts of the match, so no script is needed.
+Rules match the original CSV values, so cleaning never changes how a
+transaction is categorized. Review it the same way: `git diff -- sources/`
+for the rules, `git diff -- 'reports/*-all.journal'` for the effect.
+
+## Review your finances
+
+Ask, for example:
+
+> How did my spending in the last three months compare to the same months
+> last year? Anything unusual?
+
+> Which recurring payments do I have, and did any start or change this year?
+
+> Am I on track with my savings rate this year?
+
+`AGENTS.md` makes reviews read-only: the agent runs hledger reports
+(`incomestatement`, `balance` by category, `register`, `holdings`) and
+`hledger-build metrics`, and doesn't change any file. It also tells the agent
+to mention uncategorized transactions or a half-finished month, since both
+skew the numbers, and to show the figures and periods it used, so you can
+check them in your dashboards.
+
+## Why not categorize with AI during the build?
+
+You could call a model from a `preprocess` script to fill in an account
+column for each CSV row. hledger-build doesn't recommend it: the same
+statement could be categorized differently on every run, builds get slow,
+and the decisions aren't written down anywhere you can review. Having an
+agent write rules gives you the speed of AI and the reproducibility of
+plain-text rules.
 
 ---
 
-AI moves fast, so these recommendations may be outdated by the time you read this.
+AI tools change quickly; the tool names above may be out of date by the time
+you read this. The workflow doesn't depend on them: any agent that reads
+`AGENTS.md` and can run commands will do.

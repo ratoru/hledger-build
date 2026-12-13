@@ -1,8 +1,12 @@
 2026-01-16 SUBWAY
-    assets:mybank:checking         $-20.01
-    expenses:unknown                $20.01
+    assets:mybank:checking                      $-20.01
+    expenses:unknown                             $20.01
 
 2026-03-05 AMAZON DE EUR 8.50
-    assets:mybank:checking         $-10.00
-    expenses:unknown                $10.00
+    assets:mybank:checking                      $-10.00
+    expenses:unknown                               8,50 EUR @@ $10.00
+
+2026-03-12 AMAZON DE REFUND EUR 8.50
+    assets:mybank:checking                       $10.00
+    expenses:unknown                              -8,50 EUR @@ $10.00
 

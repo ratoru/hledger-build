@@ -34,11 +34,9 @@ Creates:
   - sources/_manual/<year>/budget.journal      periodic budget rules
   - sources/_manual/<year>/valuations.journal  end-of-year investment valuations
   - sources/<source>/raw/<year>/               raw import directory for each source
-  - <year>.journal                             hledger entry point for the year
 
-Updates:
-  - all.journal    appends 'include reports/<prev>-closing.journal'
-                   and 'include <year>.journal'`,
+The main journal needs no changes: it picks up the new year's manual
+journals and imports automatically.`,
 		Args:         cobra.ExactArgs(1),
 		RunE:         func(cmd *cobra.Command, args []string) error { return runAddYear(cmd.Context(), args[0]) },
 		SilenceUsage: true,
@@ -68,16 +66,14 @@ func runAddYear(_ context.Context, yearArg string) error {
 
 	root := cfg.ProjectRoot
 	dirs := cfg.Directories
-	prevYearStr := strconv.Itoa(year - 1)
 
 	// Guard against overwriting an existing year.
-	yearJournalPath := filepath.Join(root, yearArg+".journal")
-	if _, err := os.Stat(yearJournalPath); err == nil {
-		return fmt.Errorf("%s.journal already exists; aborting to avoid overwriting", yearArg)
+	manualYearDir := filepath.Join(root, dirs.Sources, dirs.Manual, yearArg)
+	if _, err := os.Stat(manualYearDir); err == nil {
+		return fmt.Errorf("%s already exists; year %d seems to be set up already", relOrAbs(root, manualYearDir), year)
 	}
 
 	// Create sources/_manual/{year}/
-	manualYearDir := filepath.Join(root, dirs.Sources, dirs.Manual, yearArg)
 	if err := os.MkdirAll(manualYearDir, 0o750); err != nil {
 		return fmt.Errorf("creating directory %s: %w", relOrAbs(root, manualYearDir), err)
 	}
@@ -108,30 +104,6 @@ func runAddYear(_ context.Context, yearArg string) error {
 			return fmt.Errorf("creating directory %s: %w", relOrAbs(root, rawYearDir), err)
 		}
 		fmt.Printf("created  %s/\n", relOrAbs(root, rawYearDir))
-	}
-
-	// Create {year}.journal.
-	if err := os.WriteFile(yearJournalPath, []byte(addYearJournalContent(year)), 0o600); err != nil {
-		return fmt.Errorf("writing %s.journal: %w", yearArg, err)
-	}
-	fmt.Printf("created  %s.journal\n", yearArg)
-
-	// Append closing + new year includes to all.journal.
-	allJournalPath := filepath.Join(root, "all.journal")
-	anyUpdated := false
-	for _, line := range []string{
-		fmt.Sprintf("\ninclude reports/%s-closing.journal", prevYearStr),
-		fmt.Sprintf("include %s.journal", yearArg),
-	} {
-		added, err := appendLineIfAbsent(allJournalPath, line)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not update all.journal: %v\n", err)
-		} else if added {
-			anyUpdated = true
-		}
-	}
-	if anyUpdated {
-		fmt.Println("updated  all.journal")
 	}
 
 	_, _ = color.New(color.FgGreen, color.Bold).Printf("\nYear %s added. Next steps:\n", yearArg)
@@ -191,14 +163,11 @@ func runAddSource(_ context.Context, sourcePath string) error {
 	}
 	fmt.Printf("created  %s\n", relOrAbs(root, rulesPath))
 
-	// Write preprocess stub (reuses the same template as init).
-	preprocessPath := filepath.Join(sourceDir, "preprocess")
-	if err := os.WriteFile( //nolint:gosec // G306: preprocess script must be executable
-		preprocessPath, []byte(examplePreprocess), 0o755,
-	); err != nil {
-		return fmt.Errorf("writing preprocess: %w", err)
+	categorizationPath := filepath.Join(sourceDir, "categorization.rules")
+	if err := os.WriteFile(categorizationPath, []byte(categorizationRulesHeader), 0o600); err != nil {
+		return fmt.Errorf("writing categorization.rules: %w", err)
 	}
-	fmt.Printf("created  %s\n", relOrAbs(root, preprocessPath))
+	fmt.Printf("created  %s\n", relOrAbs(root, categorizationPath))
 
 	_, _ = color.New(color.FgGreen, color.Bold).Printf("\nSource %q added. Next steps:\n", clean)
 	fmt.Printf("  1. Edit %s to match your bank's CSV format\n", relOrAbs(root, rulesPath))
@@ -217,48 +186,4 @@ func parseYear(s string) (int, error) {
 		return 0, fmt.Errorf("year must be a 4-digit number, got %q", s)
 	}
 	return y, nil
-}
-
-// addYearJournalContent returns {year}.journal content for a year added to an
-// existing project. Opening balances are pulled from the auto-generated
-// reports/{year}-opening.journal produced by the prior-year closing run.
-func addYearJournalContent(year int) string {
-	return fmt.Sprintf(
-		"; %d.journal – hledger entry point for %d.\n"+
-			";\n"+
-			"; reports/%d-opening.journal is auto-generated from the prior-year closing run.\n"+
-			"\n"+
-			"include commodities.journal\n"+
-			"include accounts.journal\n"+
-			"include reports/%d-opening.journal\n\n"+
-			"include sources/_manual/%d/*.journal\n"+
-			"include sources/%d-imports.journal\n",
-		year, year, year, year, year, year,
-	)
-}
-
-// appendLineIfAbsent appends line to path if no existing line matches it
-// (after trimming whitespace). Returns true if the line was appended.
-func appendLineIfAbsent(path, line string) (bool, error) {
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return false, err
-	}
-	needle := strings.TrimSpace(line)
-	for existing := range strings.SplitSeq(string(data), "\n") {
-		if strings.TrimSpace(existing) == needle {
-			return false, nil
-		}
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return false, err
-	}
-	defer func() {
-		if cerr := f.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-	}()
-	_, err = fmt.Fprintln(f, line)
-	return err == nil, err
 }

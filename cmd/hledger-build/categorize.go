@@ -3,11 +3,10 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
-	"encoding/csv"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -15,20 +14,12 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
 	"github.com/ratoru/hledger-build/internal/config"
 )
-
-// txn represents a single unknown transaction discovered from a report.
-type txn struct {
-	date        string
-	description string
-	amount      string
-}
 
 // ifBlock represents a single if-block in a categorization rules file.
 type ifBlock struct {
@@ -37,8 +28,10 @@ type ifBlock struct {
 	assignments []string // indented lines: "  account2 ...", "  comment  ..."
 }
 
+// fzfPrintQuery makes fzf print the typed query before the selection.
+const fzfPrintQuery = "--print-query"
+
 func newCategorizeCmd() *cobra.Command {
-	var printUnknown bool
 	var source string
 	cmd := &cobra.Command{
 		Use:   "categorize",
@@ -62,29 +55,28 @@ After each round the rule is written to categorization.rules (which is
 included in main.rules automatically), and the remaining unknown
 transactions are recounted. The loop repeats until none remain.
 
-Requires fzf to be installed and available in PATH.`,
+Requires fzf to be installed and available in PATH. To list uncategorized
+transactions without fzf, use 'hledger-build unknown'. AI agents should use
+'hledger-build unknown --json' and edit categorization.rules (see AGENTS.md).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCategorize(cmd.Context(), printUnknown, source)
+			return runCategorize(cmd.Context(), source)
 		},
 		SilenceUsage: true,
 	}
 	cmd.Flags().
-		BoolVar(&printUnknown, "print-unknown", false, "print uncategorized raw CSV rows to stdout and exit (no fzf required)")
-	cmd.Flags().
-		StringVar(&source, "source", "", "source directory to use (required when multiple sources exist and --print-unknown is set)")
+		StringVar(&source, "source", "", "source to categorize, eg mybank/checking (default: pick one with fzf)")
 	return cmd
 }
 
-func runCategorize(ctx context.Context, printUnknown bool, source string) error {
+func runCategorize(ctx context.Context, source string) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if !printUnknown {
-		if _, err := exec.LookPath("fzf"); err != nil {
-			return errors.New(
-				"fzf not found in PATH — install fzf to use 'categorize'\n  https://github.com/junegunn/fzf",
-			)
-		}
+	if _, err := exec.LookPath("fzf"); err != nil {
+		return errors.New(
+			"fzf not found in PATH — install fzf to use 'categorize', or use 'hledger-build unknown'\n" +
+				"  https://github.com/junegunn/fzf",
+		)
 	}
 
 	cfg, err := loadConfig()
@@ -95,24 +87,16 @@ func runCategorize(ctx context.Context, printUnknown bool, source string) error 
 		return err
 	}
 
-	src, err := selectSource(ctx, cfg, source, printUnknown)
+	src, err := selectSource(ctx, cfg, source)
 	if err != nil {
 		return err
 	}
 
-	if !printUnknown {
-		_, _ = color.New(color.Faint).Println("Loading uncategorized transactions...")
-	}
+	_, _ = color.New(color.Faint).Println("Loading uncategorized transactions...")
 
 	absSourceDir := filepath.Join(cfg.ProjectRoot, cfg.Directories.Sources, filepath.FromSlash(src))
 	absMainRules := filepath.Join(absSourceDir, "main.rules")
-
-	// The pipeline may skip the preprocess stage (it's optional) and convert raw/ CSVs directly.
-	// In that case cleanned/ is empty.
-	absCleanedDir := filepath.Join(absSourceDir, cfg.Directories.Cleaned)
-	if files, _ := walkGlob(absCleanedDir); len(files) == 0 {
-		absCleanedDir = filepath.Join(absSourceDir, cfg.Directories.Raw)
-	}
+	categorizationRules := filepath.Join(absSourceDir, "categorization.rules")
 
 	accounts, err := loadDeclaredAccounts(cfg.ProjectRoot)
 	if err != nil {
@@ -120,20 +104,29 @@ func runCategorize(ctx context.Context, printUnknown bool, source string) error 
 		accounts = []string{}
 	}
 
-	unknownTxns, err := collectSourceUnknownTxns(ctx, cfg, absCleanedDir, absMainRules)
+	// displayRows are the uncategorized CSV records, as rule matchers see them.
+	loadRows := func() ([]string, error) {
+		txns, err := collectUnknown(ctx, cfg, src)
+		if err != nil {
+			return nil, err
+		}
+		var rows []string
+		for _, t := range txns {
+			row := cmp.Or(t.Record, t.Date+" "+t.Description)
+			if !slices.Contains(rows, row) {
+				rows = append(rows, row)
+			}
+		}
+		return rows, nil
+	}
+	displayRows, err := loadRows()
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(unknownTxns, func(a, b txn) int { return strings.Compare(a.date, b.date) })
-
-	dateFormat, err := parseDateFormat(absMainRules)
-	if err != nil {
-		return err
-	}
-
-	displayRows, err := findCSVRowsForTxns(unknownTxns, absCleanedDir, dateFormat)
-	if err != nil {
-		return err
+	if len(displayRows) == 0 {
+		_, _ = color.New(color.FgGreen).Fprint(os.Stderr, "✓")
+		fmt.Println(" No unknown transactions found — nothing to categorize.")
+		return nil
 	}
 
 	tmpDir, err := os.MkdirTemp("", "hledger-build-*")
@@ -141,29 +134,12 @@ func runCategorize(ctx context.Context, printUnknown bool, source string) error 
 		return fmt.Errorf("creating temp dir: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
-
-	if len(displayRows) == 0 {
-		_, _ = color.New(color.FgGreen).Fprint(os.Stderr, "✓")
-		fmt.Println(" No unknown transactions found — nothing to categorize.")
-		return nil
-	}
-
-	if printUnknown {
-		for _, row := range displayRows {
-			fmt.Println(row)
-		}
-		return nil
-	}
-
-	categorizationRules := filepath.Join(absSourceDir, "categorization.rules")
-
 	displayFile := filepath.Join(tmpDir, "display.csv")
-	if err := writeLines(displayFile, displayRows); err != nil {
-		return err
-	}
 
-	for {
-		patternHeader := "Write an hledger matcher regex. Example: ama?zo?n"
+	for len(displayRows) > 0 {
+		if err := writeLines(displayFile, displayRows); err != nil {
+			return err
+		}
 
 		grepReload := "reload(grep --color=always -iE -- {q} " + shellEscape(displayFile) + " || echo '(no matches)')"
 		listLabelBind := fmt.Sprintf(
@@ -174,27 +150,26 @@ func runCategorize(ctx context.Context, printUnknown bool, source string) error 
 		result, fzfErr := fzfRun(ctx, []string{
 			"--disabled",
 			"--ansi",
-			"--print-query",
+			fzfPrintQuery,
 			"--bind=change:" + grepReload,
 			"--bind=" + listLabelBind,
 			"--border-label= Categorize transactions ",
 			"--input-label= regex ",
-			"--header=" + patternHeader,
+			"--header=Write an hledger matcher regex. Example: ama?zo?n",
 			"--ghost=h?ledger",
 		}, strings.Join(displayRows, "\n"))
 		if fzfErr != nil {
 			return fzfErr
 		}
 
-		matcher := strings.TrimSpace(strings.SplitN(result, "\n", 2)[0])
-		if matcher == "" {
+		matcher, _, _ := strings.Cut(strings.TrimSpace(result), "\n")
+		if matcher = strings.TrimSpace(matcher); matcher == "" {
 			return errors.New("no matcher entered")
 		}
 		account, err := fzfPickDeclaredAccount(ctx, accounts, matcher)
 		if err != nil {
 			return err
 		}
-
 		comment, err := fzfPickCategorizationComment(ctx, absSourceDir, matcher, account)
 		if err != nil {
 			return err
@@ -210,24 +185,7 @@ func runCategorize(ctx context.Context, printUnknown bool, source string) error 
 		_, _ = color.New(color.FgGreen).Fprint(os.Stderr, "✓")
 		fmt.Println(" Rule saved. Recounting...")
 
-		count, err := recountUnknowns(ctx, cfg, absCleanedDir, absMainRules)
-		if err != nil {
-			_, _ = color.New(color.FgYellow).Fprintf(os.Stderr, "warning: recounting unknowns: %v\n", err)
-		}
-		if count == 0 {
-			break
-		}
-
-		unknownTxns, err = collectSourceUnknownTxns(ctx, cfg, absCleanedDir, absMainRules)
-		if err != nil {
-			return err
-		}
-		slices.SortFunc(unknownTxns, func(a, b txn) int { return strings.Compare(a.date, b.date) })
-		displayRows, err = findCSVRowsForTxns(unknownTxns, absCleanedDir, dateFormat)
-		if err != nil {
-			return err
-		}
-		if err := writeLines(displayFile, displayRows); err != nil {
+		if displayRows, err = loadRows(); err != nil {
 			return err
 		}
 	}
@@ -240,9 +198,8 @@ func runCategorize(ctx context.Context, printUnknown bool, source string) error 
 // ── Source selection ───────────────────────────────────────────────────────────
 
 // selectSource returns the source to use. If source is non-empty it is
-// validated against the discovered list. If noFZF is true and multiple sources
-// exist without an explicit selection, an error is returned.
-func selectSource(ctx context.Context, cfg *config.Config, source string, noFZF bool) (string, error) {
+// validated against the discovered list; otherwise the user picks one.
+func selectSource(ctx context.Context, cfg *config.Config, source string) (string, error) {
 	if len(cfg.DiscoveredSources) == 0 {
 		return "", errors.New("no sources discovered; add CSV files under sources/ first")
 	}
@@ -258,12 +215,6 @@ func selectSource(ctx context.Context, cfg *config.Config, source string, noFZF 
 	}
 	if len(cfg.DiscoveredSources) == 1 {
 		return cfg.DiscoveredSources[0], nil
-	}
-	if noFZF {
-		return "", fmt.Errorf(
-			"multiple sources found — use --source to select one: %s",
-			strings.Join(cfg.DiscoveredSources, ", "),
-		)
 	}
 	result, err := fzfRun(ctx, []string{
 		"--border-label= Select source ",
@@ -311,247 +262,6 @@ func loadDeclaredAccounts(projectRoot string) ([]string, error) {
 		}
 	}
 	return accounts, nil
-}
-
-// ── Unknown transaction collection ────────────────────────────────────────────
-
-// collectSourceUnknownTxns runs hledger print on every cleaned CSV file with
-// the current main rules and returns deduplicated unknown transactions.
-// Using the cleaned CSV + rules (rather than pre-generated journal files) ensures
-// that newly written categorization rules are reflected immediately.
-// All hledger invocations run concurrently.
-func collectSourceUnknownTxns(ctx context.Context, cfg *config.Config, cleanedDir, mainRules string) ([]txn, error) {
-	csvFiles, err := walkGlob(cleanedDir)
-	if err != nil {
-		return nil, err
-	}
-
-	type result struct {
-		file string
-		txns []txn
-		err  error
-	}
-	ch := make(chan result, len(csvFiles))
-	for _, f := range csvFiles {
-		go func() {
-			ft, runErr := hledgerPrintUnknown(ctx, cfg.HledgerBinary, f, mainRules)
-			ch <- result{file: f, txns: ft, err: runErr}
-		}()
-	}
-
-	seen := map[string]struct{}{}
-	var txns []txn
-	for range csvFiles {
-		r := <-ch
-		if r.err != nil {
-			_, _ = color.New(color.FgYellow).Fprintf(os.Stderr, "warning: %s: %v\n", r.file, r.err)
-			continue
-		}
-		for _, t := range r.txns {
-			key := t.date + "\x00" + t.description + "\x00" + t.amount
-			if _, ok := seen[key]; !ok {
-				seen[key] = struct{}{}
-				txns = append(txns, t)
-			}
-		}
-	}
-	return txns, nil
-}
-
-// hledgerPrintUnknown runs "hledger print expenses:unknown -O csv" on a cleaned
-// CSV file with the given rules file and returns the parsed transactions.
-func hledgerPrintUnknown(ctx context.Context, binary, csvPath, mainRules string) ([]txn, error) {
-	out, err := exec.CommandContext(ctx, binary,
-		"-f", csvPath, "--rules", mainRules, "print", "expenses:unknown", "-O", "csv",
-	).Output()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return nil, nil // no matches is not an error
-		}
-		return nil, err
-	}
-	return parsePrintCSV(out)
-}
-
-// parsePrintCSV parses the CSV output of "hledger print -O csv" and returns
-// the transactions. Column positions are discovered from the header row so the
-// code stays correct if hledger ever reorders its output columns.
-func parsePrintCSV(data []byte) ([]txn, error) {
-	r := csv.NewReader(bytes.NewReader(data))
-	header, err := r.Read()
-	if err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	cols := csvColIndex(header)
-	dateCol, hasDate := cols["date"]
-	descCol, hasDesc := cols["description"]
-	amtCol, hasAmt := cols["amount"]
-	if !hasDate || !hasDesc || !hasAmt {
-		return nil, fmt.Errorf("hledger print CSV missing expected columns (got: %v)", header)
-	}
-	need := max(dateCol, descCol, amtCol) + 1
-
-	var txns []txn
-	for {
-		rec, err := r.Read()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		if len(rec) < need {
-			continue
-		}
-		txns = append(txns, txn{date: rec[dateCol], description: rec[descCol], amount: rec[amtCol]})
-	}
-	return txns, nil
-}
-
-// csvColIndex returns a map from column name to 0-based index for a CSV header row.
-func csvColIndex(header []string) map[string]int {
-	m := make(map[string]int, len(header))
-	for i, name := range header {
-		m[name] = i
-	}
-	return m
-}
-
-// ── Date format helpers ────────────────────────────────────────────────────────
-
-// parseDateFormat reads the main.rules file and extracts the date-format
-// directive. Returns "%Y-%m-%d" if the directive is absent.
-func parseDateFormat(mainRulesPath string) (string, error) {
-	data, err := os.ReadFile(mainRulesPath)
-	if os.IsNotExist(err) {
-		return "%Y-%m-%d", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	for sc.Scan() {
-		if fmtStr, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "date-format "); ok {
-			return strings.TrimSpace(fmtStr), nil
-		}
-	}
-	return "%Y-%m-%d", nil
-}
-
-// convertDateToFormat converts an ISO date string (2006-01-02) to the given
-// strftime-style format.
-func convertDateToFormat(isoDate, format string) (string, error) {
-	t, err := time.Parse("2006-01-02", isoDate)
-	if err != nil {
-		return "", err
-	}
-	return t.Format(strftimeToGo(format)), nil
-}
-
-// strftimeReplacer converts strftime format codes to Go time layout tokens.
-var strftimeReplacer = strings.NewReplacer(
-	"%-m", "1", // month, no leading zero
-	"%-d", "2", // day, no leading zero
-	"%-H", "15", // hour (24h), no leading zero - Go doesn't distinguish
-	"%-M", "4", // minute, no leading zero
-	"%-S", "5", // hour, no leading zero
-	"%Y", "2006",
-	"%y", "06",
-	"%m", "01",
-	"%d", "02",
-	"%b", "Jan", // abbreviated month name
-	"%h", "Jan", // same as %b in Haskell time
-	"%B", "January",
-	"%H", "15",
-	"%I", "03", // hour (12h), with leading zero
-	"%l", "3", // hour (12h), no leading zero
-	"%M", "04",
-	"%S", "05",
-	"%p", "PM",
-)
-
-// strftimeToGo converts a strftime format string to a Go time layout.
-func strftimeToGo(sfmt string) string {
-	return strftimeReplacer.Replace(sfmt)
-}
-
-// ── CSV row lookup ─────────────────────────────────────────────────────────────
-
-// findCSVRowsForTxns matches each unknown transaction to a raw CSV line in the
-// cleaned directory and returns the matching lines deduplicated.
-//
-// Files are processed in chunks of csvFileChunkSize to bound memory usage while
-// still avoiding the O(txns × files) disk reads of reading each file per transaction.
-const csvFileChunkSize = 10
-
-func findCSVRowsForTxns(txns []txn, cleanedDir, dateFormat string) ([]string, error) {
-	csvFiles, err := walkGlob(cleanedDir)
-	if err != nil {
-		return nil, err
-	}
-
-	// Pre-convert all dates once to avoid repeated conversion inside the loop.
-	type pending struct {
-		t       txn
-		csvDate string
-		matched bool
-	}
-	work := make([]pending, 0, len(txns))
-	for _, t := range txns {
-		csvDate, convErr := convertDateToFormat(t.date, dateFormat)
-		if convErr != nil {
-			continue
-		}
-		work = append(work, pending{t: t, csvDate: csvDate})
-	}
-
-	seen := map[string]struct{}{}
-	var rows []string
-
-	for chunkStart := 0; chunkStart < len(csvFiles); chunkStart += csvFileChunkSize {
-		chunk := csvFiles[chunkStart:min(chunkStart+csvFileChunkSize, len(csvFiles))]
-
-		// Load this chunk of files into memory.
-		chunkLines := make([][]string, len(chunk))
-		for i, f := range chunk {
-			data, readErr := os.ReadFile(f)
-			if readErr != nil {
-				continue
-			}
-			sc := bufio.NewScanner(bytes.NewReader(data))
-			for sc.Scan() {
-				chunkLines[i] = append(chunkLines[i], sc.Text())
-			}
-		}
-
-		// Match only unmatched transactions against this chunk.
-		for i := range work {
-			if work[i].matched {
-				continue
-			}
-			p := &work[i]
-		outer:
-			for _, lines := range chunkLines {
-				for _, line := range lines {
-					if strings.Contains(line, p.csvDate) &&
-						strings.Contains(line, p.t.description) &&
-						strings.Contains(line, p.t.amount) {
-						if _, ok := seen[line]; !ok {
-							seen[line] = struct{}{}
-							rows = append(rows, line)
-						}
-						p.matched = true
-						break outer
-					}
-				}
-			}
-		}
-	}
-	return rows, nil
 }
 
 // ── categorization.rules parser/writer ────────────────────────────────────────
@@ -671,7 +381,7 @@ func writeCategorizationRule(path, matcher, account, comment string) error {
 	}
 
 	if preamble == nil && blocks == nil {
-		preamble = []string{"; This file was created by hledger-build. Feel free to edit.", ""}
+		preamble = strings.Split(categorizationRulesHeader, "\n")
 	}
 
 	for i, b := range blocks {
@@ -685,66 +395,6 @@ func writeCategorizationRule(path, matcher, account, comment string) error {
 	return writeCategorizationRules(path, preamble, blocks)
 }
 
-// ── Unknown recount ────────────────────────────────────────────────────────────
-
-// recountUnknowns runs hledger against each cleaned CSV file with the current
-// main rules and returns the number of unique unknown (date, description) pairs.
-// All hledger invocations run concurrently.
-func recountUnknowns(ctx context.Context, cfg *config.Config, cleanedDir, mainRules string) (int, error) {
-	csvFiles, err := walkGlob(cleanedDir)
-	if err != nil {
-		return 0, err
-	}
-
-	type result struct {
-		out []byte
-		err error
-	}
-	ch := make(chan result, len(csvFiles))
-	for _, csvFile := range csvFiles {
-		go func() {
-			out, runErr := exec.CommandContext(ctx, cfg.HledgerBinary,
-				"-f", csvFile,
-				"--rules", mainRules,
-				"print", "expenses:unknown",
-				"-O", "csv",
-			).Output()
-			ch <- result{out: out, err: runErr}
-		}()
-	}
-
-	seen := map[string]struct{}{}
-	for range csvFiles {
-		r := <-ch
-		if r.err != nil {
-			continue
-		}
-		rd := csv.NewReader(bytes.NewReader(r.out))
-		header, err := rd.Read()
-		if err != nil {
-			continue
-		}
-		cols := csvColIndex(header)
-		dateCol, hasDate := cols["date"]
-		descCol, hasDesc := cols["description"]
-		if !hasDate || !hasDesc {
-			continue
-		}
-		need := max(dateCol, descCol) + 1
-		for {
-			rec, err := rd.Read()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil || len(rec) < need {
-				continue
-			}
-			seen[rec[dateCol]+"\x00"+rec[descCol]] = struct{}{}
-		}
-	}
-	return len(seen), nil
-}
-
 // ── fzf pickers ───────────────────────────────────────────────────────────────
 
 // fzfPickDeclaredAccount presents accounts from accounts.journal and returns the
@@ -754,7 +404,7 @@ func fzfPickDeclaredAccount(ctx context.Context, accounts []string, matcher stri
 	header := "Select an account from accounts.journal (type to filter)"
 	for {
 		result, err := fzfRun(ctx, []string{
-			"--print-query",
+			fzfPrintQuery,
 			"--border-label= Pick target account ",
 			"--input-label= Account ",
 			"--list-label= Accounts ",
@@ -793,7 +443,7 @@ func fzfPickCategorizationComment(ctx context.Context, absSourceDir, matcher, ac
 	// which makes the shell print literal apostrophes.
 	previewCmd := baseRule + `; C={}; [ -n "$C" ] || C={q}; [ -n "$C" ] && printf '  comment  %s\n' "$C"`
 	result, err := fzfRun(ctx, []string{
-		"--print-query",
+		fzfPrintQuery,
 		"--bind=enter:accept-or-print-query",
 		"--bind=alt-enter:print-query",
 		"--border-label= Add comment (optional) ",
@@ -893,8 +543,7 @@ func fzfRun(ctx context.Context, args []string, input string, env ...string) (st
 	output := strings.TrimRight(buf.String(), "\n")
 
 	if runErr != nil {
-		var exitErr *exec.ExitError
-		if errors.As(runErr, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](runErr); ok {
 			switch exitErr.ExitCode() {
 			case 1:
 				return output, nil
@@ -908,32 +557,6 @@ func fzfRun(ctx context.Context, args []string, input string, env ...string) (st
 }
 
 // ── Filesystem helpers ─────────────────────────────────────────────────────────
-
-// walkGlob returns all files under dir whose base name matches pattern.
-// Returns nil, nil if dir does not exist.
-func walkGlob(dir string) ([]string, error) {
-	var matches []string
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		matched, matchErr := filepath.Match("*.csv", filepath.Base(path))
-		if matchErr != nil {
-			return matchErr
-		}
-		if matched {
-			matches = append(matches, path)
-		}
-		return nil
-	})
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	return matches, err
-}
 
 // writeLines writes lines joined by newlines to path, creating or truncating it.
 func writeLines(path string, lines []string) error {

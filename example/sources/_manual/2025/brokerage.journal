@@ -1,0 +1,11 @@
+; brokerage.journal – index fund purchases in a taxable brokerage account.
+; VTI is declared with a lots: tag (commodities.journal), so each purchase
+; becomes a lot with its own cost basis.
+
+2025-03-03 Buy VTI
+    assets:brokerage             2 VTI @ $260.00
+    assets:mybank:checking
+
+2025-09-02 Buy VTI
+    assets:brokerage             1 VTI @ $295.00
+    assets:mybank:checking

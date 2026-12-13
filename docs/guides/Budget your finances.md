@@ -1,6 +1,6 @@
 # Budget your finances
 
-The [budget report](https://hledger.org/1.51/hledger.html#budget-report) compares your actual spending against goals you define with
+The [budget report](https://hledger.org/hledger.html#budget-report) compares your actual spending against goals you define with
 periodic transaction rules. It shows performance as a percentage, and hides
 accounts that have no budget goal.
 
@@ -30,17 +30,6 @@ Create `sources/_manual/{year}/budget.journal`:
 The parentheses make these _unbalanced_ postings — they exist only to define
 the goal amounts and don't affect your account balances.
 
-Include the file from your year journal:
-
-```ledger
-; 2026.journal
-include commodities.journal
-include accounts.journal
-include reports/2026-opening.journal
-include sources/_manual/2026/budget.journal
-include sources/2026-imports.journal
-```
-
 ## Enabling the report
 
 The budget report is disabled by default. Enable it in `hledger-build.toml`:
@@ -48,7 +37,18 @@ The budget report is disabled by default. Enable it in `hledger-build.toml`:
 ```toml
 [reports.budget]
 enabled = true
-# args    = ["bal", "--budget", "--monthly", "--no-elide"]
+# args    = ["balance", "--budget", "--monthly", "--no-elide"]
 ```
 
-Then, read the docs for more information on how to customize the report.
+It then appears as the last section of each year's dashboard
+(`reports/{year}.html`). Since hledger can't draw budget reports as charts yet,
+this section is a table.
+
+To run it yourself, eg for the current month:
+
+```bash
+hledger -f main.journal balance --budget -p thismonth
+```
+
+See the [budget report docs](https://hledger.org/hledger.html#budget-report)
+for more ways to customize it.

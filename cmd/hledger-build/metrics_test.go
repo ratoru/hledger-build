@@ -1,93 +1,217 @@
 package main
 
 import (
+	"bytes"
+	"math"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
-// ── parseAmount ───────────────────────────────────────────────────────────────
+// ── Parsing hledger's tidy CSV ────────────────────────────────────────────────
 
-func TestParseAmount(t *testing.T) {
+func TestParseTidyValue(t *testing.T) {
 	tests := []struct {
-		input   string
-		want    float64
-		wantErr bool
+		input string
+		want  float64
 	}{
-		{"100.00", 100.00, false},
-		{"-50.00", -50.00, false},
-		{"0", 0, false},
-		{"£100.00", 100.00, false},
-		{"100.00 GBP", 100.00, false},
-		{"-£1,234.56", -1234.56, false},
-		{"1,000.00", 1000.00, false},
-		{"", 0, false},
-		{"  42.50  ", 42.50, false},
+		{"100.00", 100},
+		{"-50.25", -50.25},
+		{"0", 0},
+		{"", 0},
+		{"1234,50", 1234.5}, // decimal-comma commodity
+		{"-0,5", -0.5},
+		{"5", 5},
 	}
-
 	for _, tc := range tests {
-		got, err := parseAmount(tc.input)
-		if tc.wantErr {
-			if err == nil {
-				t.Errorf("parseAmount(%q) = %v, want error", tc.input, got)
-			}
-			continue
-		}
+		got, err := parseTidyValue(tc.input)
 		if err != nil {
-			t.Errorf("parseAmount(%q) unexpected error: %v", tc.input, err)
+			t.Errorf("parseTidyValue(%q) error: %v", tc.input, err)
 			continue
 		}
 		if got != tc.want {
-			t.Errorf("parseAmount(%q) = %v, want %v", tc.input, got, tc.want)
+			t.Errorf("parseTidyValue(%q) = %v, want %v", tc.input, got, tc.want)
+		}
+	}
+	if _, err := parseTidyValue("$12"); err == nil {
+		t.Error("parseTidyValue($12): want error for a non-bare amount")
+	}
+}
+
+func TestParseTidyCSV(t *testing.T) {
+	csv := `"account","period","start_date","end_date","commodity","value"
+"assets","2026-01","2026-01-01","2026-01-31","$","1950.00"
+"assets","2026-01","2026-01-01","2026-01-31","VTI","5"
+"assets","2026-01","2026-01-01","2026-01-31","EUR","1234,50"
+"assets:b","2026-01","2026-01-01","2026-01-31","$","50.00"
+"assets","2026-02","2026-02-01","2026-02-28","$","2000.00"
+`
+	got, err := parseTidyCSV(csv)
+	if err != nil {
+		t.Fatalf("parseTidyCSV: %v", err)
+	}
+	checks := []struct {
+		period, comm string
+		want         float64
+	}{
+		{"2026-01", "$", 2000}, // summed across accounts
+		{"2026-01", "VTI", 5},
+		{"2026-01", "EUR", 1234.5},
+		{"2026-02", "$", 2000},
+	}
+	for _, c := range checks {
+		if v := got[c.period][c.comm]; v != c.want {
+			t.Errorf("%s %s = %v, want %v", c.period, c.comm, v, c.want)
+		}
+	}
+
+	if empty, err := parseTidyCSV(""); err != nil || len(empty) != 0 {
+		t.Errorf("empty input = %v, %v; want empty map", empty, err)
+	}
+	if _, err := parseTidyCSV(`"account","2026-01"` + "\n" + `"assets","$5"`); err == nil {
+		t.Error("want an error for non-tidy CSV")
+	}
+}
+
+// ── Choosing the report commodity ─────────────────────────────────────────────
+
+func TestChooseCommodity(t *testing.T) {
+	results := map[string]tidyAmounts{
+		"expenses": {"2026-01": {"$": 300, "EUR": 20}},
+		"revenue":  {"2026-01": {"$": -3000}},
+		"assets":   {"2026-01": {"$": 5000, "VTI": 3}},
+	}
+
+	got, ignored := chooseCommodity("", results)
+	if got != "$" {
+		t.Errorf("chosen = %q, want $ (largest income/expense flows)", got)
+	}
+	if !slices.Equal(ignored, []string{"EUR", "VTI"}) {
+		t.Errorf("ignored = %v, want [EUR VTI]", ignored)
+	}
+
+	got, ignored = chooseCommodity("EUR", results)
+	if got != "EUR" || !slices.Equal(ignored, []string{"$", "VTI"}) {
+		t.Errorf("with currency: chosen %q ignored %v", got, ignored)
+	}
+}
+
+// ── Computing the metrics ─────────────────────────────────────────────────────
+
+func approx(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+
+func TestComputeMetrics(t *testing.T) {
+	// January 2026 only: $3,100 spent, $4,000 gross pay, $400 tax deducted,
+	// $10,000 assets ($1,000 of it cash), $2,000 owed.
+	data := map[string]map[string]float64{
+		"expenses":    {"2026-01": 3100},
+		"revenue":     {"2026-01": -4000},
+		"deductions":  {"2026-01": 400},
+		"assets":      {"2026-01": 10000},
+		"liabilities": {"2026-01": -2000},
+		"cash":        {"2026-01": 1000},
+	}
+	get := func(name, period string) float64 {
+		if period == "2026-01" {
+			return data[name][period]
+		}
+		// Later months: no flows, balances carried forward.
+		switch name {
+		case "assets", "liabilities", "cash":
+			return data[name]["2026-01"]
+		}
+		return 0
+	}
+	opts := metricsOptions{Year: 2026, FireFactor: 25, Age: 30}
+	rep := computeMetrics(opts, "$", get)
+
+	if len(rep.Months) != 12 {
+		t.Fatalf("got %d months, want 12", len(rep.Months))
+	}
+	jan := rep.Months[0]
+	if !approx(jan.DailyExp, 100) || !approx(jan.DailyInc, 4000.0/31) {
+		t.Errorf("jan daily exp/inc = %v/%v, want 100/%v", jan.DailyExp, jan.DailyInc, 4000.0/31)
+	}
+	if !approx(jan.NetWorth, 8000) {
+		t.Errorf("jan net worth = %v, want 8000", jan.NetWorth)
+	}
+	// Take-home = 4000 - 400 = 3600; saved 500 of it.
+	if !jan.HasSavings || !approx(jan.Savings, 500.0/3600*100) {
+		t.Errorf("jan savings = %v (%v), want %v", jan.Savings, jan.HasSavings, 500.0/3600*100)
+	}
+	if !jan.HasRunways || !approx(jan.ShortRun, 10) || !approx(jan.LongRun, 100) {
+		t.Errorf("jan runways = %v/%v, want 10/100", jan.ShortRun, jan.LongRun)
+	}
+	if !approx(jan.Fire, 100*365*25) {
+		t.Errorf("jan FIRE = %v", jan.Fire)
+	}
+
+	feb := rep.Months[1]
+	if feb.HasSavings || feb.HasRunways {
+		t.Errorf("feb has no income or spending, want no savings/runway: %+v", feb)
+	}
+
+	year := rep.Total
+	if !approx(year.DailyExp, 3100.0/365) {
+		t.Errorf("year daily exp = %v", year.DailyExp)
+	}
+	if !approx(year.NetWorth, 8000) {
+		t.Errorf("year net worth = %v, want 8000", year.NetWorth)
+	}
+	// Long runway uses assets (not net worth), as documented.
+	if !approx(year.LongRun, 10000/(3100.0/365)) {
+		t.Errorf("year long runway = %v", year.LongRun)
+	}
+	if !approx(year.AAW, 4000*30/10/2) {
+		t.Errorf("year AAW = %v, want %v", year.AAW, 4000*30/10/2)
+	}
+}
+
+// ── Formatting ────────────────────────────────────────────────────────────────
+
+func TestFormatMoney(t *testing.T) {
+	tests := []struct {
+		v        float64
+		comm     string
+		decimals int
+		want     string
+	}{
+		{1234.5, "$", 2, "$1,234.50"},
+		{-1234567.891, "$", 2, "-$1,234,567.89"},
+		{999, "€", 0, "€999"},
+		{1234.5, "USD", 2, "1,234.50 USD"},
+		{-0.001, "$", 2, "$0.00"},
+		{12, "", 2, "12.00"},
+	}
+	for _, tc := range tests {
+		if got := formatMoney(tc.v, tc.comm, tc.decimals); got != tc.want {
+			t.Errorf("formatMoney(%v, %q, %d) = %q, want %q", tc.v, tc.comm, tc.decimals, got, tc.want)
 		}
 	}
 }
 
-// ── parseMultiperiodCSV ───────────────────────────────────────────────────────
-
-func TestParseMultiperiodCSV(t *testing.T) {
-	t.Run("happy path", func(t *testing.T) {
-		// hledger -M -O csv -N output: header row + data rows
-		csv := `"account","2026-01-01..2026-02-01","2026-02-01..2026-03-01"
-"expenses:food","150.00","120.00"
-"expenses:transport","50.00","45.00"
-`
-		result, err := parseMultiperiodCSV(csv)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
+func TestNiceStep(t *testing.T) {
+	tests := []struct{ raw, want float64 }{
+		{0.7, 1}, {1.5, 2}, {2.2, 2.5}, {3, 5}, {7, 10}, {1900, 2000}, {0, 1},
+	}
+	for _, tc := range tests {
+		if got := niceStep(tc.raw); got != tc.want {
+			t.Errorf("niceStep(%v) = %v, want %v", tc.raw, got, tc.want)
 		}
-		if result["2026-01"] != 200.00 {
-			t.Errorf("2026-01 = %v, want 200.00", result["2026-01"])
-		}
-		if result["2026-02"] != 165.00 {
-			t.Errorf("2026-02 = %v, want 165.00", result["2026-02"])
-		}
-	})
-
-	t.Run("empty output", func(t *testing.T) {
-		result, err := parseMultiperiodCSV("")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if len(result) != 0 {
-			t.Errorf("expected empty map, got %v", result)
-		}
-	})
-
-	t.Run("single account row", func(t *testing.T) {
-		csv := `"account","2024-01-01..2024-02-01"
-"revenue:salary","-3000.00"
-`
-		result, err := parseMultiperiodCSV(csv)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if result["2024-01"] != -3000.00 {
-			t.Errorf("2024-01 = %v, want -3000.00", result["2024-01"])
-		}
-	})
+	}
 }
 
-// ── daysInMonth ───────────────────────────────────────────────────────────────
+func TestNewScaleIncludesZero(t *testing.T) {
+	s := newScale([]float64{7400, 7600}, compactNumber)
+	if s.lo != 0 || s.hi < 7600 {
+		t.Errorf("scale = [%v, %v], want [0, >=7600]", s.lo, s.hi)
+	}
+	s = newScale([]float64{-30, 80}, compactNumber)
+	if s.lo > -30 || s.hi < 80 || !slices.Contains(s.ticks, 0) {
+		t.Errorf("scale = [%v, %v] ticks %v, want to span -30..80 with a 0 tick", s.lo, s.hi, s.ticks)
+	}
+}
 
 func TestDaysInMonth(t *testing.T) {
 	tests := []struct {
@@ -95,37 +219,136 @@ func TestDaysInMonth(t *testing.T) {
 		month time.Month
 		want  int
 	}{
-		{2024, time.February, 29}, // leap year
-		{2023, time.February, 28}, // non-leap year
-		{2024, time.January, 31},
+		{2024, time.February, 29},
+		{2023, time.February, 28},
 		{2024, time.April, 30},
 		{2024, time.December, 31},
 	}
-
 	for _, tc := range tests {
-		got := daysInMonth(tc.year, tc.month)
-		if got != tc.want {
+		if got := daysInMonth(tc.year, tc.month); got != tc.want {
 			t.Errorf("daysInMonth(%d, %s) = %d, want %d", tc.year, tc.month, got, tc.want)
 		}
 	}
 }
 
-// ── normalisePeriod ───────────────────────────────────────────────────────────
+// ── Rendering ─────────────────────────────────────────────────────────────────
 
-func TestNormalisePeriod(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"2026-01-01..2026-02-01", "2026-01"},
-		{"2026-01", "2026-01"},
-		{"Jan 2026", "Jan 2026"}, // no YYYY-MM match → unchanged
+func sampleReport() metricsReport {
+	get := func(name, period string) float64 {
+		switch name {
+		case "expenses":
+			return 900
+		case "revenue":
+			return -3000
+		case "assets":
+			return 5000
+		case "cash":
+			return 1000
+		}
+		return 0
+	}
+	rep := computeMetrics(metricsOptions{Year: 2026, FireFactor: 25}, "$", get)
+	rep.Ignored = []string{"<VTI>"}
+	return rep
+}
+
+func TestRenderMetricsHTML(t *testing.T) {
+	var buf bytes.Buffer
+	if err := renderMetricsHTML(&buf, sampleReport()); err != nil {
+		t.Fatalf("renderMetricsHTML: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"<title>Financial metrics 2026</title>",
+		"Amounts in $; balances at market value",
+		`<svg viewBox="0 0 720 220"`,
+		`class="line"`,
+		`class="bar"`,
+		"<title>Jan 2026 · Net worth $5,000.00</title>",
+		"&lt;VTI&gt;", // commodity names are escaped
+		`href="index.html"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("HTML missing %q", want)
+		}
+	}
+	if strings.Contains(out, "<VTI>") {
+		t.Error("commodity name was not escaped")
 	}
 
-	for _, tc := range tests {
-		got := normalisePeriod(tc.input)
-		if got != tc.want {
-			t.Errorf("normalisePeriod(%q) = %q, want %q", tc.input, got, tc.want)
+	// Rendering is deterministic (no dates or map ordering in the output).
+	var again bytes.Buffer
+	_ = renderMetricsHTML(&again, sampleReport())
+	if again.String() != out {
+		t.Error("two renders of the same report differ")
+	}
+}
+
+func TestRenderMetricsText(t *testing.T) {
+	var buf bytes.Buffer
+	if err := renderMetricsText(&buf, sampleReport()); err != nil {
+		t.Fatalf("renderMetricsText: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{"Financial Metrics: 2026", "2026-01", "Year Avg", "$5,000.00", "Valuation:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("text output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// ── hledger version ───────────────────────────────────────────────────────────
+
+func TestParseHledgerVersion(t *testing.T) {
+	tests := []struct {
+		line string
+		want [3]int
+	}{
+		{"hledger 1.52.4, mac-aarch64", [3]int{1, 52, 4}},
+		{"hledger 2.0, linux-x64", [3]int{2, 0, 0}},
+		{"hledger 1.99.6-gc3a608c2b-20261101, mac-aarch64", [3]int{1, 99, 6}},
+		{"hledger 2.1.3", [3]int{2, 1, 3}},
+	}
+	for _, tc := range tests {
+		got, _, err := parseHledgerVersion(tc.line)
+		if err != nil || got != tc.want {
+			t.Errorf("parseHledgerVersion(%q) = %v, %v; want %v", tc.line, got, err, tc.want)
+		}
+	}
+	if _, _, err := parseHledgerVersion("hledger"); err == nil {
+		t.Error("want error for a line without a version")
+	}
+}
+
+func TestMinHledgerVersion(t *testing.T) {
+	for _, tc := range []struct {
+		v  [3]int
+		ok bool
+	}{
+		{[3]int{1, 52, 4}, false},
+		{[3]int{1, 99, 5}, false},
+		{[3]int{1, 99, 6}, false},
+		{[3]int{2, 0, 0}, true},
+		{[3]int{2, 0, 1}, true},
+	} {
+		if got := slices.Compare(tc.v[:], minHledgerVersion[:]) >= 0; got != tc.ok {
+			t.Errorf("%v accepted = %v, want %v", tc.v, got, tc.ok)
+		}
+	}
+}
+
+// TestBarPath checks both bar directions: rounded at the data end, square at
+// the baseline.
+func TestBarPath(t *testing.T) {
+	up := barPath(10, 20, 50, 100)
+	if want := "M10 100 V54 Q10 50 14 50 H26 Q30 50 30 54 V100 Z"; up != want {
+		t.Errorf("up bar = %q, want %q", up, want)
+	}
+	down := barPath(10, 20, 150, 100)
+	if want := "M10 100 V146 Q10 150 14 150 H26 Q30 150 30 146 V100 Z"; down != want {
+		t.Errorf("down bar = %q, want %q", down, want)
+	}
+	if flat := barPath(10, 20, 100, 100); flat != "" {
+		t.Errorf("zero-height bar = %q, want empty", flat)
 	}
 }

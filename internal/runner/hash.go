@@ -12,11 +12,15 @@ import (
 )
 
 // ComputeHash returns a deterministic SHA256 hex string that captures everything
-// that affects a step's output: the command, cwd, arguments, and the content
-// of every dependency file.
+// that affects a step's output: the tools that build it, the command, cwd,
+// arguments, and the content of every dependency file.
+//
+// toolchain identifies the tools (eg the hledger and hledger-build versions),
+// so that upgrading either rebuilds everything. It may be empty.
 //
 // Hash input format (fed line-by-line into SHA256):
 //
+//	toolchain:<toolchain>
 //	cmd:<command>
 //	cwd:<cwd>
 //	arg:<arg1>
@@ -36,9 +40,10 @@ import (
 //
 // All file paths are relative to the project root; callers are expected to run
 // from the project root (or pass root-relative paths that resolve correctly).
-func ComputeHash(step Step) (string, error) {
+func ComputeHash(step Step, toolchain string) (string, error) {
 	h := sha256.New()
 
+	_, _ = fmt.Fprintf(h, "toolchain:%s\n", toolchain)
 	_, _ = fmt.Fprintf(h, "cmd:%s\n", step.Command)
 	_, _ = fmt.Fprintf(h, "cwd:%s\n", step.Cwd)
 	for _, arg := range step.Args {
@@ -75,7 +80,7 @@ func ComputeHash(step Step) (string, error) {
 // binary name found via PATH.
 func isLocalFilePath(cmd string) bool {
 	return strings.HasPrefix(cmd, "./") || strings.HasPrefix(cmd, "../") ||
-		strings.HasPrefix(cmd, `.\\`) || strings.HasPrefix(cmd, `..\\`)
+		strings.HasPrefix(cmd, `.\`) || strings.HasPrefix(cmd, `..\`)
 }
 
 // resolveLocalCommand resolves a local-file Command to a path suitable for

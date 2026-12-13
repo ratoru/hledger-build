@@ -1,16 +1,20 @@
 # How to use `hledger-build`
 
 `hledger-build` converts raw bank CSV exports into hledger journal files and
-generates standard financial reports — automatically, incrementally, and
-reproducibly. Every output is cached by a content hash; re-running only rebuilds
-what actually changed.
+generates financial reports, with charts, automatically, incrementally and
+reproducibly. Every output is cached by a content hash; re-running only
+rebuilds what actually changed. Upgrading hledger or `hledger-build` rebuilds
+everything.
+
+It needs **hledger 2.0** or later.
 
 ## Quick start
 
 ```bash
-# Install hledger first: https://hledger.org/install.html
+# Install hledger 2 first: https://hledger.org/install.html
 hledger-build init    # scaffold a new project
 hledger-build         # run the full pipeline
+open reports/index.html
 ```
 
 `init` creates a working example with sample data so you can see the pipeline in
@@ -19,16 +23,19 @@ when you're ready.
 
 ## Commands
 
-| Command                               | Description                                                                      |
-| ------------------------------------- | -------------------------------------------------------------------------------- |
-| `hledger-build` / `hledger-build run` | Run the full pipeline                                                            |
-| `hledger-build init`                  | Scaffold a new project                                                           |
-| `hledger-build add year <YEAR>`       | Create directory structure for a new year and update `all.journal`               |
-| `hledger-build add source <name>`     | Scaffold a new data source with `raw/`, `main.rules`, and a `preprocess` stub    |
-| `hledger-build check`                 | Validate all year journals with `--strict` and report uncategorized transactions |
-| `hledger-build status`                | Show what would be rebuilt without executing                                     |
-| `hledger-build categorize`            | Interactive fzf workflow to write categorization rules                           |
-| `hledger-build clean`                 | Remove all generated files and reset the build cache                             |
+| Command                               | Description                                                                         |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `hledger-build` / `hledger-build run` | Run the full pipeline                                                               |
+| `hledger-build init`                  | Scaffold a new project                                                              |
+| `hledger-build add year <YEAR>`       | Create the directories for a new year                                               |
+| `hledger-build add source <name>`     | Scaffold a new data source with `raw/`, `main.rules` and `categorization.rules`     |
+| `hledger-build check`                 | Validate `main.journal` with `--strict` and report uncategorized transactions       |
+| `hledger-build status`                | Show what would be rebuilt without executing                                        |
+| `hledger-build unknown`               | List uncategorized transactions with their CSV records (`--json` for scripts/agents) |
+| `hledger-build categorize`            | Interactive fzf workflow to write categorization rules                              |
+| `hledger-build consolidate <rules>`   | Merge if-blocks with identical assignments in a rules file                          |
+| `hledger-build metrics --year <YEAR>` | Print the financial metrics for one year in the terminal                            |
+| `hledger-build clean`                 | Remove all generated files and reset the build cache                                |
 
 ## Directory layout
 
@@ -37,43 +44,44 @@ After `hledger-build init`, your project looks like this:
 ```
 my-ledger/
 ├── hledger-build.toml          # config (everything is optional / has defaults)
+├── AGENTS.md                   # instructions for AI coding agents
+├── main.journal                # the one hledger entry point — YOU maintain this file
 ├── accounts.journal            # account declarations (used by `categorize` for account completion)
-├── commodities.journal         # commodity format declarations (shared by all years)
-├── all.journal                 # top-level file for ad-hoc multi-year queries
-├── 2026.journal                # per-year entry point — YOU maintain this file
+├── commodities.journal         # commodity format declarations
+│
+├── prices/                     # market prices, eg from `hledger get --prices` (optional)
+│   └── VTI.prices
 │
 ├── sources/
-│   ├── 2026-imports.journal    # auto-generated: include lines for all source journals
-│   ├── _manual/               # hand-written journal entries (not imported)
+│   ├── imports.journal         # auto-generated: include lines for all source journals
+│   ├── _manual/                # hand-written journal entries (not imported)
 │   │   └── 2026/
-│   │       └── opening.journal
-│   │
-│   ├── prices/                 # commodity price directives (fetched or hand-written)
-│   │   └── 2026/
-│   │       └── USD.prices
+│   │       ├── opening.journal
+│   │       ├── budget.journal
+│   │       └── valuations.journal
 │   │
 │   └── mybank/                 # one directory per data source
 │       └── checking/           # optional subdir
-│           ├── main.rules      # hledger CSV import rules (default for all CSVs)
-│           ├── preprocess      # optional: shell script to clean raw CSV
+│           ├── main.rules      # hledger CSV import rules: how to read and clean the CSV
+│           ├── categorization.rules  # rules that assign accounts (included by main.rules)
+│           ├── preprocess      # optional, rarely needed: script for input rules can't read
 │           ├── raw/            # ← drop your bank statement exports here
 │           │   └── 2026/
 │           │       └── transactions.csv
 │           ├── cleaned/        # generated by preprocess (if present)
 │           │   └── 2026/
 │           │       └── transactions.csv
-│           └── journal/        # generated by hledger import
+│           └── journal/        # generated by hledger
 │               └── 2026/
 │                   └── transactions.journal
 │
 ├── reports/                    # all generated reports land here
+│   ├── index.html              # start here: links to everything below
+│   ├── overview.html           # all years: net worth, income, holdings
+│   ├── 2026.html               # year dashboard
+│   ├── 2026-metrics.html       # savings rate, net worth, runway, FIRE number
 │   ├── 2026-all.journal
-│   ├── 2026-accounts.txt
-│   ├── 2026-income-statement.txt
-│   ├── 2026-balance-sheet.txt
-│   ├── 2026-cashflow.txt
-│   ├── 2026-unknown.journal
-│   └── 2026-metrics.txt
+│   └── 2026-unknown.journal
 │
 └── .build/                     # content-hash cache (add to .gitignore)
     └── manifest.json
@@ -84,7 +92,7 @@ Key conventions:
 - **Sources are auto-discovered**: any directory under `sources/` that contains
   a `raw/` subdirectory is treated as a data source. `_manual` is excluded.
 - **Years are auto-discovered**: 4-digit subdirectory names under any source's
-  `raw/` directory, under `sources/_manual/`, or under `prices/`.
+  `raw/` directory or under `sources/_manual/`.
 - **Rules files use a standard naming convention**: hledger-build looks for
   `main.rules` starting in the source directory and walking up toward `sources/`.
   The deepest (most specific) `main.rules` found is passed to hledger. For a
@@ -96,8 +104,15 @@ Key conventions:
 For each data source, hledger-build runs two stages:
 
 ```
-raw/{year}/*.csv  →[preprocess]→  cleaned/{year}/*.csv  →[convert]→  journal/{year}/*.journal
+raw/{year}/FILE  →[preprocess]→  cleaned/{year}/FILE  →[convert]→  journal/{year}/FILE.journal
 ```
+
+Both are decided by what's in the source directory, with no configuration:
+`preprocess` runs only if there is a `preprocess` script, and `convert` is
+hledger with your rules unless there is a `convert` script.
+
+Each CSV is converted once and the result is cached, so reports read fast
+journal files instead of re-converting CSV on every query.
 
 ### The `preprocess` script
 
@@ -113,7 +128,14 @@ tail -n +6 "$1"
 ```
 
 The `preprocess` stage is **optional**. If the script is absent, the convert
-stage reads directly from `raw/` instead of `cleaned/`.
+stage reads directly from `raw/` instead of `cleaned/`. The cleaned file keeps
+the raw file's name.
+
+Before writing one, check whether hledger's rules can do the job: hledger 2's
+rules can transform fields with functions (`%{replace(%desc, "ref#[0-9]+", "")}`,
+`%{abs(%amount)}`, `%{default(%payee, %desc)}`, ...), reuse regex match groups
+(`\1`), and `merge` multi-row records into one transaction. See
+[CSV format](https://hledger.org/hledger.html#csv).
 
 ### The convert stage — hledger or a custom script
 
@@ -122,10 +144,12 @@ the CSV. This is the right choice for most bank exports.
 
 For sources where hledger's CSV import doesn't fit — a proprietary file format,
 a script that generates journal entries from price data, or any complex
-transformation — you can place a script named `convert` (or any name you
-configure) in the source directory. Like `preprocess`, it receives the input
-file path as `$1`, runs from the source directory as the working directory, and
-writes journal content to stdout:
+transformation — place a script named `convert` in the source directory, and
+hledger-build uses it instead of hledger. Like `preprocess`, it receives the
+input file path as `$1`, runs from the source directory as the working
+directory, and writes journal content to stdout. Without a `convert` script
+only `*.csv` files in `raw/` are read; with one, every file is (except hidden
+ones, like `.DS_Store`), so it can read PDFs, JSON or anything else:
 
 ```sh
 #!/usr/bin/env sh
@@ -136,6 +160,15 @@ python3 parse_brokerage.py "$1"
 
 The key difference from `preprocess`: this script's output IS the final
 `.journal` file, so it must produce valid hledger journal syntax.
+
+On Windows, `preprocess` and `convert` can also be `.bat`, `.cmd` or `.ps1`
+files. If a script reads other files (a lookup table, a price file), list them
+in `extra_deps` so changing them reconverts the source:
+
+```toml
+[sources."mybroker/brokerage"]
+extra_deps = ["symbols.csv"]    # relative to the source directory
+```
 
 ### The rules file (hledger convert only)
 
@@ -150,9 +183,9 @@ include ../shared.rules
 ```
 
 However, hledger-build only **tracks changes** to files named `main.rules` at
-each directory level. If you name the shared file `main.rules` at a parent level
-(e.g. `sources/main.rules`), hledger-build will detect edits to it and rebuild
-automatically. Files included under any other name are not watched.
+each directory level, and to files they include directly. If you name the
+shared file `main.rules` at a parent level (e.g. `sources/main.rules`),
+hledger-build will detect edits to it and rebuild automatically.
 
 If a single CSV needs different rules, place a `<csvname>.csv.rules` file
 alongside `main.rules` — it overrides `main.rules` for that file only.
@@ -184,49 +217,61 @@ if GROCERY|SUPERMARKET
   account2 expenses:food:groceries
 ```
 
-See the [hledger CSV docs](https://hledger.org/hledger.html#csv-format) for the
-full rules reference.
+### Categorization rules
 
-## Year journals
+Keep `main.rules` about reading the CSV (fields, dates, the account, the
+`expenses:unknown` default), and put the rules that assign accounts in
+`categorization.rules` next to it. `main.rules` includes it last, so its rules
+win. `init` and `add source` set this up, and `categorize` writes there too.
 
-hledger-build needs a `{year}.journal` file at the project root for each year.
-**You create and maintain these files.** `hledger-build init` creates one for
-the current year; use `hledger-build add year <YEAR>` to scaffold subsequent
-years (it also updates `all.journal` for you).
+`hledger-build unknown` lists the transactions no rule matches yet. For each
+one it shows the CSV record as hledger's patterns see it (values joined by
+commas, after `preprocess`), the file and line it came from, and the
+`categorization.rules` to add a rule to. It reads the rules fresh, so edits
+show up without rebuilding. `--json` gives the same for scripts and AI agents.
 
-The year journal is the entry point for report generation. **You do not need to
-list every source journal manually** — hledger-build auto-generates
-`reports/{year}-imports.journal` before each run, listing `include` directives
-for all source journals produced by the ingest pipeline for that year. Your year
-journal only needs to reference the stub and your hand-written entries:
+In hledger 2, when a setting such as `date-format` appears more than once, the
+last one wins — including settings in included files. Put `include` lines
+first and your source's own settings after them.
+
+## The main journal
+
+`main.journal` is the single entry point for all your data, across all years.
+hledger-build generates every report from it, and it is the file to point
+hledger at for your own queries. **You maintain this file**, but it rarely
+needs changes:
 
 ```ledger
-; 2026.journal
+; main.journal
 include commodities.journal
-include sources/_manual/2026/opening.journal
-include sources/2026-imports.journal
+include accounts.journal
 
-; For years after the first, also include the auto-generated opening balances:
-; include reports/2026-opening.journal
+; Hand-written entries: opening balances, payslips, valuations, budgets.
+include sources/_manual/*/*.journal
+
+; Market prices, eg fetched with 'hledger get --prices'.
+; include prices/*.prices
+
+; Generated by hledger-build: every journal converted from your CSV files.
+include sources/imports.journal
 ```
 
-**When you add a new source**, hledger-build automatically adds it to the
-imports stub on the next run — no changes to your year journals needed.
+`sources/imports.journal` is regenerated on every run with an `include` for
+every journal produced by the ingest pipeline, so **new sources and new years
+are picked up automatically**.
 
-**When you add a new year**, create `{year}.journal` following the pattern in
-the [multi-year FAQ](#multiple-years): replace the hand-written `opening.journal`
-include with `include reports/{year}-opening.journal` for all years after the first.
+Note that hledger 2 treats an `include` glob that matches no files as an error,
+so only uncomment `include prices/*.prices` once that directory has a file.
 
-`all.journal` is a convenience file for running ad-hoc multi-year queries.
-Years are listed in chronological order, with a closing journal inserted after
-each year except the last — see [How do you manage multiple years?](#multiple-years).
+For your own queries, use `-p` to pick a period:
 
-```ledger
-; all.journal
-include 2025.journal
-include reports/2025-closing.journal   ; zeroes assets/liabilities at end of 2025
-include 2026.journal                   ; current year — no closing yet
+```bash
+hledger -f main.journal balancesheet                  # balances today
+hledger -f main.journal incomestatement -p 2025       # one year
+hledger -f main.journal incomestatement -M -p 2026q1  # one quarter, monthly
 ```
+
+Set `LEDGER_FILE` to the path of `main.journal` and you can leave out `-f`.
 
 ### Commodity declarations
 
@@ -238,18 +283,19 @@ transactions are seen first:
 ```ledger
 ; commodities.journal
 commodity $1,000.00
-commodity £1,000.00
-commodity AAPL 1.0000
+commodity 1.000,00 EUR
+commodity 1,000.000 VTI  ; lots: FIFO
 ```
 
-Every year journal includes `commodities.journal` at the top. When you add a
-new commodity or asset, add its directive here once and all years pick it up
-automatically.
+The `lots:` tag turns on lot tracking for that commodity; see
+[Track investments](<./guides/Track investments.md>).
+
+### Account declarations
 
 `accounts.journal` declares every account you use with an `account` directive.
-It is optional for hledger itself but required for `hledger-build categorize`,
-which reads it to populate the account picker. Add a line whenever you introduce
-a new account:
+It is optional for hledger itself but required for `hledger-build check` (which
+uses `--strict`) and `hledger-build categorize` (which reads it to populate the
+account picker). Add a line whenever you introduce a new account:
 
 ```ledger
 ; accounts.journal
@@ -257,13 +303,17 @@ account assets:mybank:checking
 account assets:cash
 account expenses:food:groceries
 account revenue:salary
+account revenue:gains   ; type: G
 ```
+
+The `type: G` (Gain) declaration tells hledger where to post the capital gains
+it calculates when you sell lot-tracked investments.
 
 ### Opening balances
 
 The `sources/_manual/{year}/opening.journal` file records your real account
-balances at the start of tracking. Use balance assertions (`=`) to let hledger
-verify the running totals:
+balances on the day you start tracking. Use balance assertions (`=`) to let
+hledger verify the running totals:
 
 ```ledger
 2026-01-01 opening balances
@@ -273,69 +323,86 @@ verify the running totals:
     equity:opening balances
 ```
 
-For years after the first year, hledger-build automatically generates
-`reports/{year}-closing.journal` and `reports/{year}-opening.journal` from the
-previous year's equity. Replace the hand-written `opening.journal` include with
-`include reports/{year}-opening.journal` to carry forward balances automatically.
+You only need this once, for your first year. Later years simply continue from
+the balances hledger has calculated.
 
 ## Generated reports
 
-hledger-build generates these reports for every year in your configured range:
+Open **`reports/index.html`** in your browser: it links everything below.
 
-| Output file                   | Content                                      |
-| ----------------------------- | -------------------------------------------- |
-| `{year}-all.journal`          | All transactions (`hledger print`)           |
-| `{year}-accounts.txt`         | Account list (`hledger accounts`)            |
-| `{year}-income-statement.txt` | Income statement                             |
-| `{year}-balance-sheet.txt`    | Balance sheet                                |
-| `{year}-cashflow.txt`         | Cash flow statement                          |
-| `{year}-unknown.journal`      | Unclassified transactions for review         |
-| `{year}-budget.txt`           | Budget performance vs goals (opt-in)         |
-| `{year}-metrics.txt`          | Monthly personal finance metrics (see below) |
+| Output file              | Content                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| `index.html`             | Links to all reports                                                              |
+| `{year}.html`            | Year dashboard: income statement, spending, balance sheet, cash flow, holdings... |
+| `overview.html`          | All years: net worth and income per year, holdings                                |
+| `{year}-metrics.html`    | Monthly personal finance metrics (see below)                                      |
+| `{year}-all.journal`     | All transactions of the year (`hledger print`)                                    |
+| `{year}-unknown.journal` | Unclassified transactions for review                                              |
 
-For multi-year setups, hledger-build also generates:
+The dashboards are made by hledger itself: each is one `hledger run -O html`
+command, whose sections are hledger reports drawn with `--chart`. Click a
+section's "Report details" to see the table behind a chart. To restyle them,
+put a `hledger.css` file in `reports/` (`hledger-build clean` leaves it alone).
 
-- `reports/{year}-closing.journal` — closes income/expense accounts at year-end
-- `reports/{year}-opening.journal` — opens asset/liability balances for the next year
+A few defaults are worth knowing about:
+
+- The balance sheets use `--market`, so investments count at their market value
+  on each date and the net worth row is a single number. With
+  `--infer-market-prices`, a commodity with no market price is valued at its
+  latest purchase or sale price.
+- `--chart=net` draws the net line: savings in the income statement, net worth
+  in the balance sheet.
+- On a year dashboard, holdings shows gains made during that year. Add `-H` to
+  the section to see gains since each purchase instead.
+
+The two journals are plain text on purpose: commit them, and `git diff` shows
+you exactly what a rules change did to your data.
 
 ### Financial metrics report
 
-The metrics report computes personal finance numbers month by month:
+hledger has no way to compute these, so hledger-build does. The metrics report
+computes personal finance numbers month by month, with charts of net worth and
+savings rate:
 
-```
-Financial Metrics: 2026
-Generated: 2026-03-02
+| Metric       | Meaning                                                                    |
+| ------------ | -------------------------------------------------------------------------- |
+| Daily Exp    | Average daily spending (excluding configured accounts, eg income taxes)    |
+| Daily Inc    | Average daily income (excluding windfalls and capital gains)               |
+| Net Worth    | Assets minus liabilities at end of period                                  |
+| Savings%     | `(take-home − expenses) / take-home`                                       |
+| Short Runway | Liquid cash ÷ daily expense                                                |
+| Long Runway  | Total assets ÷ daily expense                                               |
+| FIRE#        | Annual expenses × FIRE multiplier (default 25 = 4% rule)                   |
+| AAW / PAW    | Average/Prodigious Accumulator of Wealth targets (requires `age`)          |
 
-Month         Daily Exp    Daily Inc    Net Worth   Savings%  Short Run   Long Run        FIRE#
----------- ------------ ------------ ------------ ---------- ---------- ---------- ------------
-   2026-01         6.45       103.23      4200.00      93.8%        31d       651d     58870.97
-```
+Accounts are selected by type (`type:X` for expenses, `type:R` for revenue,
+`type:A`/`type:L` for assets and liabilities), so they work whatever your
+accounts are called, as long as hledger can tell their types.
 
-| Metric    | Meaning                                                           |
-| --------- | ----------------------------------------------------------------- |
-| Daily Exp | Average daily spending (excluding configured accounts)            |
-| Daily Inc | Average daily take-home income (excluding configured accounts)    |
-| Net Worth | Assets minus liabilities at end of period                         |
-| Savings%  | `(take-home − expenses) / take-home`                              |
-| Short Run | Liquid cash ÷ daily expense                                       |
-| Long Run  | Total assets ÷ daily expense                                      |
-| FIRE#     | Annual expenses × FIRE multiplier (default 25 = 4% rule)          |
-| AAW / PAW | Average/Prodigious Accumulator of Wealth targets (requires `age`) |
+Spending and income count **at cost**: a foreign-currency purchase counts at
+what it cost you. Net worth and the runways count **at market value** at each
+month end, so investments are worth what they would sell for (with no market
+price, at their latest purchase or sale price). Set `currency` (eg `"USD"`)
+to express everything in that commodity, with spending and income valued on the
+day they happened. The report uses one commodity; it says if it left any
+others out.
+
+`hledger-build metrics --year 2026` prints the same report in the terminal.
 
 ## `hledger-build.toml` reference
 
 Everything is optional.
 
 ```toml
-# ── Year range (auto-discovered from raw/{year}/ dirs) ───────────────────────
+# ── Year range (auto-discovered from raw/{year}/ and _manual/{year}/ dirs) ───
 # first_year   = 2014
 # current_year = 2026
 
 # ── Global settings ───────────────────────────────────────────────────────────
 # hledger_binary = "hledger"
-# equity_query   = "assets|liabilities|debts"  # used for closing/opening journals
+# main_journal   = "main.journal"
 # jobs           = 0                           # 0 = runtime.NumCPU()
-# check_query    = ""                          # hledger query to scope `check --strict` (e.g. "not:tag:skip")
+# checks         = []                          # extra hledger checks for `check`, eg ["ordereddates", "recentassertions"]
 
 # ── Directory name overrides ──────────────────────────────────────────────────
 # [directories]
@@ -345,160 +412,96 @@ Everything is optional.
 # cleaned  = "cleaned"
 # journal  = "journal"
 # build    = ".build"
-# prices   = "sources/prices"
+# prices   = "prices"
 # manual   = "_manual"
 
-# ── Built-in reports ──────────────────────────────────────────────────────────
-# All enabled by default. Add a section only to change args or disable a report.
+# ── Dashboards ────────────────────────────────────────────────────────────────
+# A section is an hledger command line without the leading "hledger".
+# Year dashboards get -p {year} automatically. Setting sections replaces the
+# whole default list.
 #
-# [reports.transactions]
+# [reports.year]
+# enabled  = true
+# sections = [
+#   ["incomestatement", "--monthly", "--row-total", "--cost", "--chart=net"],
+#   ["balance", "type:X", "--depth", "2", "--sort-amount", "--cost", "--chart"],
+#   ["balancesheet", "--monthly", "--market", "--infer-market-prices", "--chart=net"],
+#   ["cashflow", "--monthly", "--chart=net"],
+#   ["holdings", "--chart"],
+#   ["transactions", "unknown"],
+# ]
+#
+# [reports.overview]
+# enabled  = true
+# sections = [
+#   ["balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"],
+#   ["incomestatement", "--yearly", "--cost", "--chart=net"],
+#   ["holdings", "--chart"],
+# ]
+
+# ── Plain-text journals ───────────────────────────────────────────────────────
+# [reports.transactions]                 # {year}-all.journal
 # args    = ["print"]
 # enabled = true
 #
-# [reports.accounts]
-# args    = ["accounts"]
-# enabled = true
-#
-# [reports.income_statement]
-# args    = ["is", "--flat", "--no-elide", "--cost"]
-# enabled = true
-#
-# [reports.balance_sheet]
-# args    = ["balancesheet", "--no-elide"]
-# enabled = true
-#
-# [reports.cashflow]
-# args    = ["cashflow", "not:desc:(opening balances)", "--no-elide"]
-# enabled = true
-#
-# [reports.unknown]
+# [reports.unknown]                      # {year}-unknown.journal
 # args    = ["print", "unknown"]
 # enabled = true
-#
-# [reports.budget]
-# enabled = false                                           # opt-in
-# args    = ["bal", "--budget", "--monthly", "--no-elide"]
 
-# ── Metrics report ───
+# ── Budget (a section at the end of the year dashboard) ─────────────────────
+# [reports.budget]
+# enabled = false                        # opt-in
+# args    = ["balance", "--budget", "--monthly", "--no-elide"]
+
+# ── Metrics report ────────────────────────────────────────────────────────────
 # [reports.metrics]
 # enabled     = true
 # fire_factor = 25    # FIRE multiplier (4% rule = 25)
 # age         = 0     # set to your age to enable AAW/PAW columns (0 = skip)
-# currency  = ""      # e.g. "USD" to convert all values via --value=end
+# currency    = ""    # e.g. "USD" to express everything in USD (default: the main commodity)
 
 # [reports.metrics.accounts]
-# exclude_expenses = ["expenses:taxes"]   # income taxes, excluded from daily avg
-# exclude_revenue  = ["revenue:gift"]     # windfalls, excluded from daily avg
-# cash_assets      = "assets:cash"        # liquid cash account for short runway
+# exclude_expenses = ["expenses:taxes"]           # pay deductions, excluded from daily avg
+# exclude_revenue  = ["revenue:gift", "type:G"]   # windfalls and capital gains
+# cash_assets      = "assets:cash"                # liquid cash account for short runway
 ```
+
+All hledger commands are run with `-n`, so a `hledger.conf` file can't change
+hledger-build's results.
 
 ### Custom reports
 
-Custom reports are scripts invoked after the ingest pipeline completes. Their
-stdout is captured to the output file.
-
-**One report per year** — use `years = "all"` with `{year}` in `output` or `args`:
-
-```toml
-[[custom_reports]]
-name   = "investments"
-output = "{year}-investments.txt"
-script = "./investments.sh"
-years  = "all"
-args   = ["{year}"]
-```
-
-**One report across all years** — `years = "all"` without `{year}` in `output`:
+For an hledger report, adding a section to a dashboard is usually simplest:
+any hledger command works there, eg investment returns with `roi`. A custom
+report is for other programs, or for a plain-text file you want to diff. It
+runs a command and saves its stdout to a file in `reports/` (or anywhere in the
+project, with a leading `./`), and is rebuilt whenever `main.journal` or
+anything it includes changes. With `script = "hledger"`, the configured
+`hledger_binary` is used:
 
 ```toml
 [[custom_reports]]
-name   = "net-worth-history"
-output = "net-worth-history.txt"
-script = "./net-worth.sh"
-years  = "all"
+name   = "spending-by-trip"
+output = "spending-by-trip.txt"
+script = "hledger"
+args   = ["balance", "-f", "main.journal", "type:X", "--pivot", "trip", "-Y"]
 ```
 
-**Year-range report** — use `year_range`. The value `"current"` resolves to the
-current year. Use `{from_year}` and `{to_year}` in `output` and `args`:
-
-```toml
-[[custom_reports]]
-name       = "rolling-5-year"
-output     = "{from_year}-{to_year}-summary.txt"
-script     = "./rolling.sh"
-year_range = {from_year = "2022", to_year = "current"}
-```
-
-**Explicit dependencies** — for reports that depend on specific generated files:
-
-```toml
-[[custom_reports]]
-name       = "combined"
-output     = "combined.txt"
-script     = "./combine.sh"
-depends_on = ["2026-all.journal", "2025-all.journal"]
-```
-
-Entries in `depends_on` without a path separator are resolved relative to the
-reports directory.
-
-**Generated journals (`dyngen`)** — when a custom report script produces a
-`.journal` file that is itself `include`d by a year journal, set `dyngen = true`.
-This prevents a circular dependency (the step would otherwise depend on its own
-output):
+**Generated journals** — a custom report's output can be a journal that
+`main.journal` includes, eg mortgage interest computed by `hledger-interest`
+(see [Track a mortgage](<./guides/Track a mortgage.md>)). hledger-build notices
+this, keeps the file out of the report's own dependencies, and builds it before
+every other report:
 
 ```toml
 [[custom_reports]]
 name   = "mortgage"
-output = "{year}-mortgage-interest.journal"
-script = "./mortgage.sh"
-years  = "all"
-dyngen = true   # output is included by {year}.journal — break the circular dep
+output = "mortgage-interest.journal"   # main.journal: include reports/mortgage-interest.journal
+script = "./mortgage-interest.sh"
 ```
 
-### Per-source pipeline overrides
-
-**Extra pipeline stage** — splice an additional stage into the default pipeline:
-
-```toml
-[[sources."mybank/checking".extra_stages]]
-name       = "dedupe"
-script     = "./dedupe.sh"
-after      = "preprocess"    # insert after this stage name
-input_dir  = "cleaned"
-input_glob = "*.csv"
-output_dir = "deduped"
-output_ext = ".csv"
-```
-
-**Full pipeline replacement** — replace the entire pipeline for one source:
-
-```toml
-[[sources."mybroker/brokerage".pipeline]]
-name       = "preprocess"
-script     = "./preprocess"
-input_dir  = "raw"
-input_glob = "*.csv"
-output_dir = "cleaned"
-output_ext = ".csv"
-optional   = true
-
-[[sources."mybroker/brokerage".pipeline]]
-name       = "convert"
-script     = "./convert"     # custom script instead of hledger
-input_dir  = "cleaned"
-input_glob = "*.csv"
-output_dir = "journal"
-output_ext = ".journal"
-```
-
-**Extra dependencies** — declare additional files a source depends on (e.g.
-price files used by a custom convert script):
-
-```toml
-[sources."mybroker/brokerage"]
-extra_deps = ["prices/2026/prices.csv"]
-```
+hledger-build reports an error for an unknown setting, so a typo can't
+silently do nothing.
 
 ## Typical workflow
 
@@ -506,12 +509,16 @@ extra_deps = ["prices/2026/prices.csv"]
    `sources/{source}/raw/{year}/`.
 2. **Run** `hledger-build`. The ingest pipeline imports the CSV; reports are
    regenerated automatically.
-3. **Review** `reports/{year}-unknown.journal` for unclassified transactions.
-4. **Categorize** unknowns: run `hledger-build categorize` (interactive fzf
-   workflow), or manually add rules to your `main.rules` file. Use
-   `--source=name` to work on one source at a time when you have several.
+3. **Review** the year dashboard's uncategorized section, or
+   `reports/{year}-unknown.journal`.
+4. **Categorize and clean** unknowns: ask an AI agent (see
+   [Use AI with your finances](<./guides/Use AI to interact with your finances.md>)),
+   or write rules in `categorization.rules` yourself (`hledger-build unknown`
+   lists what's left; `hledger-build categorize` is an interactive fzf
+   helper). Use `--source=name` to work on one source at a time when you have
+   several.
 5. **Run again** to apply the new rules.
-6. **Check** with `hledger-build check` to validate all journals with
+6. **Check** with `hledger-build check` to validate everything with
    `--strict` and confirm no unknowns remain.
 7. **Commit** everything — raw exports, rules, journals, reports — to version
    control.
@@ -524,84 +531,29 @@ build would do without running it.
 
 ### How do you manage multiple years of financial data? {#multiple-years}
 
-#### Why bother with per-year files?
+Keep everything in one journal. `main.journal` includes every year's data, and
+reports pick a year with `-p`:
 
-You could include all imported journals directly in a single `all.journal` and
-skip the yearly split entirely. For one or two years that is fine, but once you
-accumulate 5–10 years of data the downsides become real:
-
-- **Speed**: hledger's startup time grows noticeably with journal size. A single
-  file forces you to supply `--begin` and `--end` to almost every query, which
-  gets tedious fast. With per-year files you just run `hledger -f 2023.journal`
-  and you're done.
-- **Incremental rebuilds**: When any transaction changes, hledger-build only
-  needs to regenerate reports for the affected year. With a single journal every
-  change forces a full rebuild.
-
-#### The role of closing and opening journals
-
-When you track multiple years you need consistent balances in two situations:
-
-1. **Single-year query** (`hledger -f 2024.journal`): assets and liabilities
-   should open at the correct balances for that year.
-2. **Multi-year query** (`hledger -f all.journal`): the same assets and
-   liabilities must not be counted twice at year boundaries.
-
-hledger-build generates two journal files per year boundary to solve this:
-
-- `reports/{year}-closing.journal` — a transaction on the last day of `{year}`
-  that zeroes out all assets and liabilities (vs `equity:closing balances`).
-  Used only in `all.journal`, between consecutive years.
-- `reports/{year}-opening.journal` — a mirror transaction on the first day of
-  `{year}` that reinstates the correct opening balances. Included in
-  `{year}.journal` so that the standalone per-year view starts correctly.
-
-```
-all.journal:
-  include 2023.journal
-  include reports/2023-closing.journal  ◀── zeroes assets/liabilities at end of 2023
-  include 2024.journal                        ├── includes reports/2024-opening.journal
-  include reports/2024-closing.journal        │   (reinstates correct opening for 2024)
-  include 2025.journal                        └── ...
+```bash
+hledger -f main.journal incomestatement -p 2025
+hledger -f main.journal balancesheet -p 2025   # balances at the end of 2025
 ```
 
-#### Setting up a new year
+The data itself is still organised by year on disk (`raw/2026/`,
+`_manual/2026/`), and hledger-build still produces a dashboard per year.
 
-The easiest way is `hledger-build add year 2024`. It creates the directory
-structure under `sources/`, creates `2024.journal`, and updates `all.journal`
-with the right closing and opening includes — all in one step. Then run
-`hledger-build` to generate the opening balances from 2023's final state.
+Earlier versions of hledger-build, like
+[full-fledged-hledger](https://github.com/adept/full-fledged-hledger), split the
+data into one journal per year, chained together with generated closing and
+opening balance transactions. That kept hledger 1 fast, but added a lot of
+machinery and broke reports that span years (eg investment returns, and lot
+tracking, whose cost basis can't be carried in a plain opening balance).
+hledger 2 reads tens of thousands of transactions in about a second, so a
+single journal is fast enough for decades of personal data.
 
-If you prefer to do it manually, or want to understand what `add year` does:
-
-When you add `2024.journal` for the first time and already have `2023.journal`:
-
-1. **Create `2024.journal`** with opening balances from the generated journal
-   instead of a hand-written `opening.journal`:
-
-   ```ledger
-   ; 2024.journal
-   include commodities.journal
-   include reports/2024-opening.journal   ; ← auto-generated from 2023's final balances
-   include sources/2024-imports.journal
-   ```
-
-2. **Update `all.journal`** to insert the closing journal for 2023 between the
-   two years:
-
-   ```ledger
-   ; all.journal
-   include 2023.journal
-   include reports/2023-closing.journal   ; ← zeroes assets/liabilities at end of 2023
-   include 2024.journal
-   ```
-
-3. **Run `hledger-build`**. The pipeline generates `reports/2023-closing.journal`
-   and `reports/2024-opening.journal` automatically, in the right order.
-
-The first year keeps its hand-written `sources/_manual/{year}/opening.journal`
-with real account balances. Every subsequent year replaces that with
-`include reports/{year}-opening.journal`.
+If your journal ever does get too big, hledger's own
+[`close --clopen`](https://hledger.org/hledger.html#close) can archive old
+years into a separate file — use `--lots` if you track lots.
 
 ### How do you balance transfers between 2 accounts when you have statements for both accounts? {#transfer-2-accounts}
 
@@ -704,7 +656,7 @@ The metrics report excludes `expenses:taxes` by default when computing daily
 spending, so income taxes don't inflate your expense averages.
 
 **Note:** This project uses `revenue:` as the top-level account for revenue.
-See [Account types](https://hledger.org/1.51/hledger.html#account-types).
+See [Account types](https://hledger.org/hledger.html#account-types).
 
 ### How do you handle foreign currency transactions? {#foreign-currency}
 
@@ -713,36 +665,46 @@ Record the native-currency cost on the expense posting using `@@` (total cost):
 ```ledger
 2026-03-09 Foreign currency expense
     assets:bank                    $-10.00
-    expenses:whatever          €11.65 @@ $10.00
+    expenses:whatever             11.65 EUR @@ $10.00
 ```
 
-hledger shows `€11.65` by default and `$10.00` when `--cost` is passed. The
-built-in income statement report already uses `--cost`, so foreign-currency
-expenses appear in your native currency automatically.
+hledger shows `11.65 EUR` by default and `$10.00` when `--cost` is passed. The
+dashboards' income statement and spending sections use `--cost`, so
+foreign-currency expenses appear in your native currency automatically.
 
-When your bank statement embeds the foreign-currency amount in the description,
-use a `preprocess` script to extract three extra columns:
-
-| Column       | Example | Purpose                                             |
-| ------------ | ------- | --------------------------------------------------- |
-| `fxcurrency` | `€`     | Commodity identifier matching `commodities.journal` |
-| `fxamount`   | `8.50`  | Foreign amount (bare number, no symbol)             |
-| `fxcost`     | `10.00` | Absolute native cost for the `@@` annotation        |
-
-Then reference them in your `.rules` file. If `currency $` is set,
-use `currency2 %fxcurrency` in the foreign-currency rule to supply
-the right symbol for the second posting:
+When your bank statement embeds the foreign-currency amount in the description
+(eg `AMAZON DE EUR 8.50`), the rules file can pick it out with a regex: its
+groups become `\1`, `\2`, ..., and the `abs` function gives the native amount
+without its sign. The regex only finds an unsigned number, so a second rule
+flips its sign for refunds (positive bank amounts):
 
 ```
-fields date, description, amount, fxcurrency, fxamount, fxcost
+fields date, description, amount
+currency $
 
-if %fxamount .
-  currency2  %fxcurrency
-  amount2    %fxamount @@ $%fxcost
+if %description \b(EUR|GBP) ([0-9]+\.[0-9]+)\b
+  currency2  \1
+  amount2    \2 @@ $%{abs(%amount)}
+
+if %description \b(EUR|GBP) ([0-9]+\.[0-9]+)\b
+& ! %amount -
+  amount2    -\2 @@ $%{abs(%amount)}
 ```
 
-`fxcost` must be the absolute value of the native amount — rules don't support
-arithmetic, so the preprocess script needs to strip the sign.
+which produces
+
+```ledger
+2026-03-05 AMAZON DE EUR 8.50
+    assets:mybank:checking            $-10.00
+    expenses:unknown                 8,50 EUR @@ $10.00
+
+2026-03-12 AMAZON DE REFUND EUR 8.50
+    assets:mybank:checking             $10.00
+    expenses:unknown                -8,50 EUR @@ $10.00
+```
+
+Declare each currency code you match in `commodities.journal`, or
+`hledger-build check` will reject it.
 
 The example in `sources/mybank/checking/` demonstrates this end-to-end. See
 also the [full-fledged-hledger guide](https://github.com/adept/full-fledged-hledger/wiki/Foreign-currency)

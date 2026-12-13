@@ -39,6 +39,9 @@ type RunOpts struct {
 	Verbose  bool // Print subprocess stdout/stderr inline.
 	Quiet    bool // Suppress all output except errors.
 	FailFast bool // Cancel all work on first failure.
+
+	// Toolchain identifies the tools that build the steps (see ComputeHash).
+	Toolchain string
 }
 
 // HandleSignals starts a goroutine that cancels ctx and saves the manifest to
@@ -164,7 +167,7 @@ func RunSteps(ctx context.Context, tiers [][]Step, mf *manifest.Manifest, opts R
 
 // executeStep runs a single step, skipping it when the cached hash matches.
 func executeStep(ctx context.Context, step Step, mf *manifest.Manifest, opts RunOpts, cachedCount *atomic.Int64) error {
-	hash, err := ComputeHash(step)
+	hash, err := ComputeHash(step, opts.Toolchain)
 	if err != nil {
 		return fmt.Errorf("%s: compute hash: %w", step.ID, err)
 	}
@@ -220,12 +223,21 @@ func executeStep(ctx context.Context, step Step, mf *manifest.Manifest, opts Run
 		return fmt.Errorf("%s: %w", step.ID, err)
 	}
 
+	if step.CheckOutput != nil {
+		if err := step.CheckOutput(ctx, stdoutBuf.Bytes()); err != nil {
+			if !opts.Quiet {
+				_, _ = clrFail.Printf("✗ %s\n", step.Output)
+			}
+			return fmt.Errorf("%s: output rejected, previous version kept: %w", step.ID, err)
+		}
+	}
+
 	// Write captured stdout to the output file (atomically, only if changed).
 	if step.CaptureStdout {
 		if err := os.MkdirAll(filepath.Dir(step.Output), 0o755); err != nil {
 			return fmt.Errorf("%s: mkdir: %w", step.ID, err)
 		}
-		if _, err := writeFileChanged(step.Output, stdoutBuf.Bytes()); err != nil {
+		if _, err := WriteFileChanged(step.Output, stdoutBuf.Bytes()); err != nil {
 			return fmt.Errorf("%s: write output: %w", step.ID, err)
 		}
 	}
@@ -250,10 +262,10 @@ func hasCancelledDep(deps []string, cancelled map[string]bool) bool {
 	return false
 }
 
-// writeFileChanged writes data to path only when the file's existing content
+// WriteFileChanged writes data to path only when the file's existing content
 // differs. It uses an atomic temp-file + rename so partial writes never corrupt
 // an in-use file. Reports true when the file was actually written.
-func writeFileChanged(path string, data []byte) (bool, error) {
+func WriteFileChanged(path string, data []byte) (bool, error) {
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return false, fmt.Errorf("read existing %q: %w", path, err)

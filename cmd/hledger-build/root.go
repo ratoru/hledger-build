@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -69,6 +74,7 @@ Running without a subcommand is equivalent to 'hledger-build run'.`,
 	root.AddCommand(newCleanCmd())
 	root.AddCommand(newStatusCmd())
 	root.AddCommand(newCheckCmd())
+	root.AddCommand(newUnknownCmd())
 	root.AddCommand(newCategorizeCmd())
 	root.AddCommand(newConsolidateCmd())
 	root.AddCommand(newMetricsCmd())
@@ -83,6 +89,11 @@ func loadConfig() (*config.Config, error) {
 	cfg, err := config.Load(flagConfig)
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
+	}
+	// Every path in the config and the build steps is relative to the project
+	// root, so work from there, even when --config names a file elsewhere.
+	if err := os.Chdir(cfg.ProjectRoot); err != nil {
+		return nil, fmt.Errorf("changing to the project directory: %w", err)
 	}
 	// CLI flags override config-file values when explicitly set.
 	if flagForce {
@@ -141,39 +152,94 @@ func runOpts(cfg *config.Config) runner.RunOpts {
 
 // ── hledger version check ──────────────────────────────────────────────────────
 
-const (
-	minHledgerMajor = 1
-	minHledgerMinor = 51
-)
+// minHledgerVersion is the oldest hledger that has everything hledger-build
+// relies on: lot tracking, charts, and 'run' writing HTML. The 1.99.x previews
+// are refused: their holdings and chart output differs from 2.0's.
+var minHledgerVersion = [3]int{2, 0, 0}
 
 // checkHledgerVersion runs `binary --version` and returns an error if the
 // reported version is too old.
 func checkHledgerVersion(ctx context.Context, binary string) error {
+	_, err := hledgerVersion(ctx, binary)
+	return err
+}
+
+// hledgerVersion runs `binary --version`, checks that it is new enough, and
+// returns its version line, eg "hledger 2.0, mac-aarch64".
+func hledgerVersion(ctx context.Context, binary string) (string, error) {
 	out, err := exec.CommandContext(ctx, binary, "--version").Output()
 	if err != nil {
-		return fmt.Errorf("%q not found or failed to run: %w", binary, err)
+		return "", fmt.Errorf("%q not found or failed to run: %w", binary, err)
 	}
-	// Output: "hledger 1.51.2, mac-aarch64"
-	line := strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)[0]
+	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	ver, verStr, err := parseHledgerVersion(line)
+	if err != nil {
+		return "", fmt.Errorf("could not parse version from %q --version output %q: %w", binary, line, err)
+	}
+	if slices.Compare(ver[:], minHledgerVersion[:]) < 0 {
+		return "", fmt.Errorf("%q is version %s, but hledger-build needs hledger 2 (>= %d.%d.%d); "+
+			"see https://hledger.org/install.html", binary, verStr,
+			minHledgerVersion[0], minHledgerVersion[1], minHledgerVersion[2])
+	}
+	return line, nil
+}
+
+// toolchainID identifies the tools that build the outputs: the hledger
+// version and this hledger-build binary (by content, so that development
+// builds count too). It goes into every step's cache key, so upgrading either
+// rebuilds everything without --force. It also checks the hledger version.
+func toolchainID(ctx context.Context, cfg *config.Config) (string, error) {
+	hl, err := hledgerVersion(ctx, cfg.HledgerBinary)
+	if err != nil {
+		return "", err
+	}
+	self := version
+	if exe, err := os.Executable(); err == nil {
+		if sum, err := fileSHA256(exe); err == nil {
+			self = sum
+		}
+	}
+	return hl + " | hledger-build " + self, nil
+}
+
+// fileSHA256 returns the hex SHA-256 of a file's contents.
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// parseHledgerVersion extracts major.minor.patch from a version line such as
+// "hledger 1.52.4, mac-aarch64", "hledger 2.0, linux-x64" or
+// "hledger 1.99.6-gc3a608c2b-20261101, mac-aarch64". It also returns the
+// version as written.
+func parseHledgerVersion(line string) ([3]int, string, error) {
+	var ver [3]int
 	parts := strings.Fields(line)
 	if len(parts) < 2 {
-		return fmt.Errorf("unexpected %q --version output: %q", binary, line)
+		return ver, "", errors.New("no version number")
 	}
 	verStr := strings.TrimRight(parts[1], ",")
-	segments := strings.SplitN(verStr, ".", 3)
+	core, _, _ := strings.Cut(verStr, "-") // drop "-g<commit>-<date>" suffixes
+	segments := strings.Split(core, ".")
 	if len(segments) < 2 {
-		return fmt.Errorf("could not parse version from %q --version output: %q", binary, line)
+		return ver, verStr, errors.New("expected MAJOR.MINOR")
 	}
-	major, err1 := strconv.Atoi(segments[0])
-	minor, err2 := strconv.Atoi(segments[1])
-	if err1 != nil || err2 != nil {
-		return fmt.Errorf("could not parse version from %q --version output: %q", binary, line)
+	for i := 0; i < len(segments) && i < 3; i++ {
+		n, err := strconv.Atoi(segments[i])
+		if err != nil {
+			return ver, verStr, fmt.Errorf("bad version component %q", segments[i])
+		}
+		ver[i] = n
 	}
-	if major < minHledgerMajor || (major == minHledgerMajor && minor < minHledgerMinor) {
-		return fmt.Errorf("%q is version %s, but >= %d.%d is required (see https://hledger.org/install.html)",
-			binary, verStr, minHledgerMajor, minHledgerMinor)
-	}
-	return nil
+	return ver, verStr, nil
 }
 
 // relOrAbs returns path relative to base, falling back to absolute on error.

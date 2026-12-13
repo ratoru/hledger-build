@@ -2,8 +2,6 @@
 package config
 
 import (
-	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
 )
 
@@ -28,40 +27,25 @@ type Directories struct {
 	Manual  string `mapstructure:"manual"`
 }
 
-// Pipeline describes one stage of the ingest pipeline.
-type Pipeline struct {
-	Name      string `mapstructure:"name"`
-	Script    string `mapstructure:"script"`
-	InputDir  string `mapstructure:"input_dir"`
-	InputGlob string `mapstructure:"input_glob"`
-	OutputDir string `mapstructure:"output_dir"`
-	OutputExt string `mapstructure:"output_ext"`
-	Optional  bool   `mapstructure:"optional"`
-}
-
-// ExtraStage is an additional pipeline stage spliced into the default pipeline
-// for a specific source.
-type ExtraStage struct {
-	Name      string `mapstructure:"name"`
-	Script    string `mapstructure:"script"`
-	After     string `mapstructure:"after"`
-	InputDir  string `mapstructure:"input_dir"`
-	InputGlob string `mapstructure:"input_glob"`
-	OutputDir string `mapstructure:"output_dir"`
-	OutputExt string `mapstructure:"output_ext"`
-}
-
-// SourceOverride holds per-source deviations from the default pipeline.
+// SourceOverride holds per-source settings.
 type SourceOverride struct {
-	Pipeline    []Pipeline   `mapstructure:"pipeline"`
-	ExtraStages []ExtraStage `mapstructure:"extra_stages"`
-	ExtraDeps   []string     `mapstructure:"extra_deps"`
+	// ExtraDeps are files (relative to the source directory) that a source's
+	// preprocess or convert script reads, so changing them reconverts it.
+	ExtraDeps []string `mapstructure:"extra_deps"`
 }
 
 // BuiltinReport describes a standard hledger report generated per year.
 type BuiltinReport struct {
 	Args    []string `mapstructure:"args"`
 	Enabled bool     `mapstructure:"enabled"`
+}
+
+// Dashboard describes an HTML report page rendered by a single
+// 'hledger run -O html' invocation. Each section is one hledger command line
+// (without the leading "hledger"); add --chart to a section to draw it.
+type Dashboard struct {
+	Enabled  bool       `mapstructure:"enabled"`
+	Sections [][]string `mapstructure:"sections"`
 }
 
 // MetricsAccounts holds account query strings used by the metrics report.
@@ -80,28 +64,31 @@ type MetricsReport struct {
 	Accounts   MetricsAccounts `mapstructure:"accounts"`
 }
 
-// CustomReport describes a user-defined report with an arbitrary script.
+// CustomReport is a user-defined report: a command whose stdout becomes one
+// output file. It is rebuilt whenever the main journal or anything it
+// includes changes. If the main journal includes the output itself (a
+// generated journal, eg mortgage interest), the report is run before the
+// others, which read it.
 type CustomReport struct {
-	Name      string            `mapstructure:"name"`
-	Output    string            `mapstructure:"output"`
-	Script    string            `mapstructure:"script"`
-	Years     string            `mapstructure:"years"`
-	Args      []string          `mapstructure:"args"`
-	DynGen    bool              `mapstructure:"dyngen"`
-	YearRange map[string]string `mapstructure:"year_range"`
-	DependsOn []string          `mapstructure:"depends_on"`
+	Name   string   `mapstructure:"name"`
+	Output string   `mapstructure:"output"` // under reports/, or project-root-relative with "./"
+	Script string   `mapstructure:"script"` // "hledger" means the configured hledger binary
+	Args   []string `mapstructure:"args"`
 }
 
 // Reports holds the built-in report configurations.
 type Reports struct {
-	Transactions    BuiltinReport `mapstructure:"transactions"`
-	Accounts        BuiltinReport `mapstructure:"accounts"`
-	IncomeStatement BuiltinReport `mapstructure:"income_statement"`
-	BalanceSheet    BuiltinReport `mapstructure:"balance_sheet"`
-	Cashflow        BuiltinReport `mapstructure:"cashflow"`
-	Unknown         BuiltinReport `mapstructure:"unknown"`
-	Budget          BuiltinReport `mapstructure:"budget"`
-	Metrics         MetricsReport `mapstructure:"metrics"`
+	// Plain-text journals, kept for reviewing changes with git diff.
+	Transactions BuiltinReport `mapstructure:"transactions"` // {year}-all.journal
+	Unknown      BuiltinReport `mapstructure:"unknown"`      // {year}-unknown.journal
+
+	// HTML dashboards with charts.
+	Year     Dashboard `mapstructure:"year"`     // {year}.html
+	Overview Dashboard `mapstructure:"overview"` // overview.html
+
+	// Budget is appended as a section to the year dashboard when enabled.
+	Budget  BuiltinReport `mapstructure:"budget"`
+	Metrics MetricsReport `mapstructure:"metrics"` // {year}-metrics.html
 }
 
 // Config is the root configuration struct.
@@ -110,66 +97,51 @@ type Config struct {
 	FirstYear     int    `mapstructure:"first_year"`
 	CurrentYear   int    `mapstructure:"current_year"`
 	HledgerBinary string `mapstructure:"hledger_binary"`
-	EquityQuery   string `mapstructure:"equity_query"`
-	CheckQuery    string `mapstructure:"check_query"`
+	MainJournal   string `mapstructure:"main_journal"`
 	Jobs          int    `mapstructure:"jobs"`
+	// Checks are extra 'hledger check' names (eg ordereddates) or assert
+	// rules that 'hledger-build check' runs on top of --strict.
+	Checks []string `mapstructure:"checks"`
 
 	// CLI-only flags (not stored in config file)
-	Force    bool
-	DryRun   bool
-	Verbose  bool
-	Quiet    bool
-	FailFast bool
+	Force    bool `mapstructure:"-"`
+	DryRun   bool `mapstructure:"-"`
+	Verbose  bool `mapstructure:"-"`
+	Quiet    bool `mapstructure:"-"`
+	FailFast bool `mapstructure:"-"`
 
 	Directories   Directories               `mapstructure:"directories"`
-	Pipeline      []Pipeline                `mapstructure:"pipeline"`
 	Sources       map[string]SourceOverride `mapstructure:"sources"`
 	Reports       Reports                   `mapstructure:"reports"`
 	CustomReports []CustomReport            `mapstructure:"custom_reports"`
 
 	// Computed at load time (not from config file)
-	ProjectRoot       string
-	DiscoveredSources []string
-	SelfBinary        string
-}
-
-// defaultPipeline returns the built-in default ingest pipeline.
-func defaultPipeline() []Pipeline {
-	return []Pipeline{
-		{
-			Name:      "preprocess",
-			Script:    "./preprocess",
-			InputDir:  "raw",
-			InputGlob: "*.csv",
-			OutputDir: "cleaned",
-			OutputExt: ".csv",
-			Optional:  true,
-		},
-		{
-			Name:      "convert",
-			Script:    "hledger",
-			InputDir:  "cleaned",
-			InputGlob: "*.csv",
-			OutputDir: "journal",
-			OutputExt: ".journal",
-			Optional:  false,
-		},
-	}
+	ProjectRoot       string   `mapstructure:"-"`
+	DiscoveredSources []string `mapstructure:"-"`
+	SelfBinary        string   `mapstructure:"-"`
 }
 
 // defaultReports returns built-in report definitions with their default args.
+//
+//nolint:goconst // a table of hledger command lines reads best with literal flags
 func defaultReports() Reports {
 	return Reports{
-		Transactions:    BuiltinReport{Args: []string{"print"}, Enabled: true},
-		Accounts:        BuiltinReport{Args: []string{"accounts"}, Enabled: true},
-		IncomeStatement: BuiltinReport{Args: []string{"is", "--flat", "--no-elide", "--cost"}, Enabled: true},
-		BalanceSheet:    BuiltinReport{Args: []string{"balancesheet", "--no-elide"}, Enabled: true},
-		Cashflow: BuiltinReport{
-			Args:    []string{"cashflow", "not:desc:(opening balances)", "--no-elide"},
-			Enabled: true,
-		},
-		Unknown: BuiltinReport{Args: []string{"print", "unknown"}, Enabled: true},
-		Budget:  BuiltinReport{Args: []string{"bal", "--budget", "--monthly", "--no-elide"}, Enabled: false},
+		Transactions: BuiltinReport{Args: []string{"print"}, Enabled: true},
+		Unknown:      BuiltinReport{Args: []string{"print", "unknown"}, Enabled: true},
+		Year: Dashboard{Enabled: true, Sections: [][]string{
+			{"incomestatement", "--monthly", "--row-total", "--cost", "--chart=net"},
+			{"balance", "type:X", "--depth", "2", "--sort-amount", "--cost", "--chart"},
+			{"balancesheet", "--monthly", "--market", "--infer-market-prices", "--chart=net"},
+			{"cashflow", "--monthly", "--chart=net"},
+			{"holdings", "--chart"},
+			{"transactions", "unknown"},
+		}},
+		Overview: Dashboard{Enabled: true, Sections: [][]string{
+			{"balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"},
+			{"incomestatement", "--yearly", "--cost", "--chart=net"},
+			{"holdings", "--chart"},
+		}},
+		Budget: BuiltinReport{Args: []string{"balance", "--budget", "--monthly", "--no-elide"}, Enabled: false},
 	}
 }
 
@@ -180,7 +152,7 @@ func Load(path string) (*Config, error) {
 
 	// Set defaults
 	v.SetDefault("hledger_binary", "hledger")
-	v.SetDefault("equity_query", "assets|liabilities|debts")
+	v.SetDefault("main_journal", "main.journal")
 	v.SetDefault("jobs", 0)
 	v.SetDefault("directories.sources", "sources")
 	v.SetDefault("directories.reports", "reports")
@@ -188,20 +160,19 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("directories.cleaned", "cleaned")
 	v.SetDefault("directories.journal", "journal")
 	v.SetDefault("directories.build", ".build")
-	v.SetDefault("directories.prices", "sources/prices")
+	v.SetDefault("directories.prices", "prices")
 	v.SetDefault("directories.manual", "_manual")
 	// Reports are enabled by default; users must explicitly set enabled=false to disable.
 	v.SetDefault("reports.transactions.enabled", true)
-	v.SetDefault("reports.accounts.enabled", true)
-	v.SetDefault("reports.income_statement.enabled", true)
-	v.SetDefault("reports.balance_sheet.enabled", true)
-	v.SetDefault("reports.cashflow.enabled", true)
 	v.SetDefault("reports.unknown.enabled", true)
+	v.SetDefault("reports.year.enabled", true)
+	v.SetDefault("reports.overview.enabled", true)
 	v.SetDefault("reports.budget.enabled", false)
 	v.SetDefault("reports.metrics.enabled", true)
 	v.SetDefault("reports.metrics.fire_factor", 25)
 	v.SetDefault("reports.metrics.accounts.exclude_expenses", []string{"expenses:taxes"})
-	v.SetDefault("reports.metrics.accounts.exclude_revenue", []string{"revenue:gift"})
+	// type:G excludes capital gains (hledger's Gain account type) from income.
+	v.SetDefault("reports.metrics.accounts.exclude_revenue", []string{"revenue:gift", "type:G"})
 	v.SetDefault("reports.metrics.accounts.cash_assets", "assets:cash")
 
 	var projectRoot string
@@ -231,17 +202,18 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
+	// Unknown keys are errors, so a typo doesn't silently do nothing.
 	var cfg Config
-	if err := v.Unmarshal(&cfg); err != nil {
-		return nil, fmt.Errorf("unmarshalling config: %w", err)
+	if err := v.Unmarshal(&cfg, func(dc *mapstructure.DecoderConfig) { dc.ErrorUnused = true }); err != nil {
+		msg := strings.ReplaceAll(err.Error(), "'config.Config' has invalid keys", "unknown settings")
+		msg = strings.ReplaceAll(msg, "has invalid keys", "has unknown settings")
+		return nil, fmt.Errorf("reading %s: %s", filepath.Base(v.ConfigFileUsed()), msg)
+	}
+	if err := validateCustomReports(cfg.CustomReports); err != nil {
+		return nil, err
 	}
 
 	cfg.ProjectRoot = projectRoot
-
-	// Apply default pipeline if none specified
-	if len(cfg.Pipeline) == 0 {
-		cfg.Pipeline = defaultPipeline()
-	}
 
 	// Apply default args for any report that doesn't have custom args.
 	// Only the Args field is updated so that an explicit enabled=false in the
@@ -250,23 +222,17 @@ func Load(path string) (*Config, error) {
 	if len(cfg.Reports.Transactions.Args) == 0 {
 		cfg.Reports.Transactions.Args = defaults.Transactions.Args
 	}
-	if len(cfg.Reports.Accounts.Args) == 0 {
-		cfg.Reports.Accounts.Args = defaults.Accounts.Args
-	}
-	if len(cfg.Reports.IncomeStatement.Args) == 0 {
-		cfg.Reports.IncomeStatement.Args = defaults.IncomeStatement.Args
-	}
-	if len(cfg.Reports.BalanceSheet.Args) == 0 {
-		cfg.Reports.BalanceSheet.Args = defaults.BalanceSheet.Args
-	}
-	if len(cfg.Reports.Cashflow.Args) == 0 {
-		cfg.Reports.Cashflow.Args = defaults.Cashflow.Args
-	}
 	if len(cfg.Reports.Unknown.Args) == 0 {
 		cfg.Reports.Unknown.Args = defaults.Unknown.Args
 	}
 	if len(cfg.Reports.Budget.Args) == 0 {
 		cfg.Reports.Budget.Args = defaults.Budget.Args
+	}
+	if len(cfg.Reports.Year.Sections) == 0 {
+		cfg.Reports.Year.Sections = defaults.Year.Sections
+	}
+	if len(cfg.Reports.Overview.Sections) == 0 {
+		cfg.Reports.Overview.Sections = defaults.Overview.Sections
 	}
 
 	// Resolve jobs default
@@ -296,6 +262,21 @@ func Load(path string) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+// validateCustomReports checks that each custom report names its output and
+// script.
+func validateCustomReports(reports []CustomReport) error {
+	for i, cr := range reports {
+		name := cr.Name
+		if name == "" {
+			name = fmt.Sprintf("#%d", i+1)
+		}
+		if cr.Output == "" || cr.Script == "" {
+			return fmt.Errorf("custom report %s: output and script are required", name)
+		}
+	}
+	return nil
 }
 
 // discoverSources walks the sources directory for subdirs containing a raw/ dir.
@@ -414,105 +395,24 @@ func discoverYears(projectRoot string, dirs Directories, sources []string) (int,
 	return first, current, nil
 }
 
-// DiscoverRulesFiles walks from sources/ down to the source directory looking
-// for a "main.rules" file at each level. It returns:
-//   - rulesFile: the most specific (deepest) main.rules found, as a
-//     project-root-relative path; empty string if none exists.
-//   - allFiles: all main.rules files found at any level, for dependency
-//     tracking so that any change triggers a rebuild.
-func DiscoverRulesFiles(
-	projectRoot string,
-	dirs Directories,
-	sourceName string,
-) (string, []string, error) {
-	sourcesDir := filepath.Join(projectRoot, dirs.Sources)
-
-	// Build list of directory levels from sourcesDir down to sourceDir.
-	levels := []string{sourcesDir}
-	rel := filepath.FromSlash(sourceName)
-	parts := strings.Split(rel, string(filepath.Separator))
-	current := sourcesDir
-	for _, part := range parts {
-		current = filepath.Join(current, part)
-		levels = append(levels, current)
+// MainRulesFile returns the rules file hledger converts a source's CSV files
+// with: the deepest main.rules from sources/ down to the source directory, as
+// a project-root-relative path, or "" if there is none (hledger then looks
+// for FILE.csv.rules next to each CSV). A shared main.rules higher up can be
+// included by the deeper ones.
+func MainRulesFile(projectRoot string, dirs Directories, sourceName string) string {
+	dir := dirs.Sources
+	levels := []string{dir}
+	for part := range strings.SplitSeq(sourceName, "/") {
+		dir = dir + "/" + part
+		levels = append(levels, dir)
 	}
-
-	var rulesFile string
-	var allFiles []string
-	seen := map[string]struct{}{}
-
-	addFile := func(relPath string) {
-		if _, dup := seen[relPath]; !dup {
-			seen[relPath] = struct{}{}
-			allFiles = append(allFiles, relPath)
+	found := ""
+	for _, d := range levels {
+		rel := d + "/main.rules"
+		if _, err := os.Stat(filepath.Join(projectRoot, filepath.FromSlash(rel))); err == nil {
+			found = rel
 		}
 	}
-
-	for _, dir := range levels {
-		abs := filepath.Join(dir, "main.rules")
-		if _, statErr := os.Stat(abs); statErr != nil {
-			continue
-		}
-		relPath, relErr := filepath.Rel(projectRoot, abs)
-		if relErr != nil {
-			return "", nil, relErr
-		}
-		relPath = filepath.ToSlash(relPath)
-		addFile(relPath)
-		rulesFile = relPath // deepest found wins
-
-		// Collect files included via "include <name>" directives so that
-		// changes to (e.g.) categorization.rules also trigger a rebuild.
-		for _, inc := range collectIncludedRulesFiles(abs, projectRoot) {
-			addFile(inc)
-		}
-	}
-
-	return rulesFile, allFiles, nil
-}
-
-// collectIncludedRulesFiles parses a .rules file and returns the
-// project-root-relative paths of every file referenced by an
-// "include <filename>" directive. Only files that exist on disk are returned.
-// The search is not recursive (hledger itself does not support nested includes).
-func collectIncludedRulesFiles(rulesPath, projectRoot string) []string {
-	data, err := os.ReadFile(rulesPath)
-	if err != nil {
-		return nil
-	}
-	dir := filepath.Dir(rulesPath)
-	var out []string
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	for sc.Scan() {
-		name, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "include ")
-		if !ok {
-			continue
-		}
-		// Strip trailing inline comments: " ;" and " #" mark comment starts.
-		for _, sep := range []string{" ;", " #"} {
-			if i := strings.Index(name, sep); i >= 0 {
-				name = name[:i]
-			}
-		}
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		native := filepath.FromSlash(name)
-		var abs string
-		if filepath.IsAbs(native) {
-			abs = native
-		} else {
-			abs = filepath.Join(dir, native)
-		}
-		if _, statErr := os.Stat(abs); statErr != nil {
-			continue // file doesn't exist yet; skip
-		}
-		rel, relErr := filepath.Rel(projectRoot, abs)
-		if relErr != nil {
-			continue
-		}
-		out = append(out, filepath.ToSlash(rel))
-	}
-	return out
+	return found
 }

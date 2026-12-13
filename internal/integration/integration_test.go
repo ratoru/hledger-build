@@ -50,13 +50,13 @@ func mustWriteExec(t *testing.T, path, data string) {
 //	sources/bank1/checking/  — has preprocess script (pass-through cat)
 //	  raw/2023/jan.csv
 //	  raw/2024/jan.csv
-//	  preprocess             (optional, present → step runs)
-//	  convert                (required, present)
+//	  preprocess             (present → a preprocess step per file)
+//	  convert                (present → used instead of hledger)
 //
-//	sources/bank2/savings/   — no preprocess (optional, absent → skipped)
+//	sources/bank2/savings/   — no preprocess (absent → files converted straight from raw/)
 //	  raw/2023/jan.csv
 //	  raw/2024/jan.csv
-//	  convert                (required, present)
+//	  convert                (present → used instead of hledger)
 //
 // Both "convert" scripts echo the input path and then cat the input file so
 // that changing the raw CSV propagates a visible content change to the journal.
@@ -82,12 +82,13 @@ func setupFixture(t *testing.T, dir string) {
 		"#!/bin/sh\nprintf '; from %s\\n' \"$1\"; cat \"$1\"\n")
 }
 
-// fixtureConfig returns a Config wired to dir that uses local shell scripts
-// instead of hledger, making the integration test self-contained.
+// fixtureConfig returns a Config wired to dir. Every source has a convert
+// script, which hledger-build uses instead of hledger, so the test is
+// self-contained.
 func fixtureConfig(dir string) *config.Config {
 	return &config.Config{
 		ProjectRoot:       dir,
-		HledgerBinary:     "hledger", // not used: pipeline overridden to local scripts
+		HledgerBinary:     "hledger", // not used: every source has a convert script
 		FirstYear:         2023,
 		CurrentYear:       2024,
 		DiscoveredSources: []string{"bank1/checking", "bank2/savings"},
@@ -97,29 +98,9 @@ func fixtureConfig(dir string) *config.Config {
 			Cleaned: "cleaned",
 			Journal: "journal",
 			Build:   ".build",
-			Prices:  "sources/prices",
+			Prices:  "prices",
 			Manual:  "_manual",
 			Reports: "reports",
-		},
-		Pipeline: []config.Pipeline{
-			{
-				Name:      "preprocess",
-				Script:    "./preprocess",
-				InputDir:  "raw",
-				InputGlob: "*.csv",
-				OutputDir: "cleaned",
-				OutputExt: ".csv",
-				Optional:  true,
-			},
-			{
-				Name:      "convert",
-				Script:    "./convert",
-				InputDir:  "cleaned",
-				InputGlob: "*.csv",
-				OutputDir: "journal",
-				OutputExt: ".journal",
-				Optional:  false,
-			},
 		},
 		Sources: map[string]config.SourceOverride{},
 	}
@@ -164,7 +145,7 @@ func TestIntegration_Pass1(t *testing.T) {
 
 	// ── Step generation ───────────────────────────────────────────────────────
 
-	steps, err := passes.GeneratePass1Steps(cfg)
+	steps, err := passes.GeneratePass1Steps(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("GeneratePass1Steps: %v", err)
 	}
