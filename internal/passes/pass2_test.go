@@ -98,7 +98,7 @@ func TestPass2Outputs(t *testing.T) {
 	cfg := makePass2Config(t, t.TempDir(), 2023, 2024)
 	outputs := stepOutputs(mustPass2(t, cfg))
 
-	want := []string{"reports/overview.html"}
+	want := []string{"reports/overview.html", "reports/metrics.html"}
 	for _, y := range []string{"2023", "2024"} {
 		want = append(want,
 			"reports/"+y+"-all.journal",
@@ -207,6 +207,22 @@ func TestPass2MetricsArgs(t *testing.T) {
 		if i < 0 || i+1 >= len(s.Args) || s.Args[i+1] != pair[1] {
 			t.Errorf("metrics Args %v missing %s %s", s.Args, pair[0], pair[1])
 		}
+	}
+}
+
+// TestPass2AllYearsMetricsArgs verifies that the all-years metrics page names
+// its years, so it is rebuilt when a year is added.
+func TestPass2AllYearsMetricsArgs(t *testing.T) {
+	cfg := makePass2Config(t, t.TempDir(), 2023, 2024)
+	s, ok := findStep(mustPass2(t, cfg), "reports/metrics.html")
+	if !ok {
+		t.Fatal("missing all-years metrics step")
+	}
+	if i := slices.Index(s.Args, "--years"); i < 0 || s.Args[i+1] != "2023-2024" {
+		t.Errorf("metrics Args %v, want --years 2023-2024", s.Args)
+	}
+	if slices.Contains(s.Args, "--year") {
+		t.Errorf("metrics Args %v: want no --year", s.Args)
 	}
 }
 

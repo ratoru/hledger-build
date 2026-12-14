@@ -26,7 +26,7 @@ type indexYear struct {
 }
 
 type indexPage struct {
-	Overview *indexLink
+	AllYears []indexLink
 	Years    []indexYear
 	Custom   []indexLink
 }
@@ -49,11 +49,16 @@ func writeReportsIndex(cfg *config.Config, steps []runner.Step) error {
 	}
 
 	var page indexPage
-	if l, ok := link("Overview", "overview.html", "all years"); ok {
-		page.Overview = &l
+	known := map[string]bool{}
+	for _, c := range []struct{ name, file, note string }{
+		{"Overview", "overview.html", "net worth, income, holdings"},
+		{"Metrics", "metrics.html", "savings rate, net worth, runway per year"},
+	} {
+		known[prefix+c.file] = true
+		if l, ok := link(c.name, c.file, c.note); ok {
+			page.AllYears = append(page.AllYears, l)
+		}
 	}
-
-	known := map[string]bool{prefix + "overview.html": true}
 	for year := cfg.CurrentYear; year >= cfg.FirstYear; year-- {
 		y := strconv.Itoa(year)
 		entry := indexYear{Year: year}

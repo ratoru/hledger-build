@@ -46,8 +46,15 @@ li a:hover, li a:focus-visible { background: var(--hover); }
 <body>
 <main>
 <h1>Finance reports</h1>
-{{with .Overview}}
-<section class="card"><ul><li><a href="{{.Href}}"><span>{{.Name}}</span><span class="note">{{.Note}}</span></a></li></ul></section>
+{{if .AllYears}}
+<section class="card">
+  <h2>All years</h2>
+  <ul>
+  {{- range .AllYears}}
+    <li><a href="{{.Href}}"><span>{{.Name}}</span><span class="note">{{.Note}}</span></a></li>
+  {{- end}}
+  </ul>
+</section>
 {{end}}
 {{- range .Years}}
 <section class="card">

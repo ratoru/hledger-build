@@ -49,7 +49,7 @@ and its rules (ask the user before adding either script).
 | `hledger-build check` | Validates everything strictly: undeclared accounts, balance assertions, investment lots. |
 | `hledger-build unknown` | Lists uncategorized transactions with their CSV records (`--json`, `--source S`, `--year Y`). |
 | `hledger-build status` | What the next build would rebuild, without running it. |
-| `hledger-build metrics --year Y` | Monthly savings rate, spending, net worth, runway. |
+| `hledger-build metrics` | Savings rate, spending, net worth, runway per year; `--year Y` for the months of one year. |
 | `hledger -f main.journal accounts --declared` | The accounts you may use. |
 | `hledger -f main.journal tx [QUERY]` | One line per transaction: the quickest way to scan them. |
 | `hledger -f main.journal descriptions` | Every distinct description, eg to find ones that need cleaning. |
@@ -195,7 +195,7 @@ foreign-currency amounts to what they cost):
 | Year over year by category | `hledger -f main.journal balance type:X --depth 2 -Y --cost` |
 | Monthly average by category | `hledger -f main.journal balance type:X --depth 2 -M -A -p 2026 --cost` |
 | Net worth over time, investments at market value | `hledger -f main.journal balancesheet -M -p 2026 --market --infer-market-prices` |
-| Savings rate, runway, FIRE number | `hledger-build metrics --year 2026` |
+| Savings rate, runway, FIRE number | `hledger-build metrics` (per year), `hledger-build metrics --year 2026` (per month) |
 | Large expenses | `hledger -f main.journal register type:X 'amt:>200' -p 2026` |
 | Search every field (description, comment, tags, account) | `hledger -f main.journal tx ::coffee -p 2026` |
 | Payments to one payee | `hledger -f main.journal register type:X desc:netflix` |

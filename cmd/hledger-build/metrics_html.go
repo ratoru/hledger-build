@@ -8,12 +8,11 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 )
 
-// The metrics page is static: inline SVG, no scripts. Hovering a month shows
-// its value (an SVG <title> on a hit area covering the whole month column),
-// and the table repeats every value, so nothing depends on hovering.
+// The metrics page is static: inline SVG, no scripts. Hovering a month (or a
+// year) shows its value (an SVG <title> on a hit area covering its whole
+// column), and the table repeats every value, so nothing depends on hovering.
 
 //go:embed metrics.html.tmpl
 var metricsTemplateText string
@@ -35,7 +34,7 @@ type svgTick struct {
 	Label string
 }
 
-type svgMonth struct {
+type svgSlot struct {
 	X, HitX, HitW float64
 	Label         string
 	Tip           string
@@ -54,7 +53,7 @@ type svgChart struct {
 	PlotTop         float64
 	PlotBottom      float64
 	Ticks           []svgTick
-	Months          []svgMonth
+	Slots           []svgSlot
 	BaselineY       float64
 	Line, Area      string   // net worth chart
 	Bars            []string // savings chart: one path per bar
@@ -71,7 +70,8 @@ type metricsRow struct {
 }
 
 type metricsPage struct {
-	Year     int
+	Span     string // "2026", or "2022–2026"
+	Unit     string // "month" or "year": what a row is
 	Subtitle string
 	Tiles    []statTile
 	Charts   []svgChart
@@ -83,7 +83,7 @@ type metricsPage struct {
 
 func renderMetricsHTML(w io.Writer, rep metricsReport) error {
 	money := func(v float64) string { return formatMoney(v, rep.Commodity, 2) }
-	toRow := func(label string, m monthMetrics) metricsRow {
+	toRow := func(label string, m periodMetrics) metricsRow {
 		return metricsRow{
 			Period:   label,
 			DailyExp: money(m.DailyExp),
@@ -99,14 +99,23 @@ func renderMetricsHTML(w io.Writer, rep metricsReport) error {
 	}
 
 	t := rep.Total
+	end, avg := "at year end", "yearly average"
+	if rep.Yearly {
+		end, avg = "at the end of "+rep.Rows[len(rep.Rows)-1].Label, "average over all years"
+	}
 	page := metricsPage{
-		Year:     rep.Year,
+		Span:     rep.Span,
+		Unit:     cases(rep.Yearly, "year", "month"),
 		Subtitle: metricsSubtitle(rep),
 		Tiles: []statTile{
-			{"Net worth", formatMoney(t.NetWorth, rep.Commodity, 0), "at year end"},
-			{"Savings rate", dash(t.HasSavings, formatPercent(t.Savings)), "of take-home income"},
-			{"Daily spending", money(t.DailyExp), "yearly average"},
-			{"Cash runway", dash(t.HasRunways, formatDays(t.ShortRun)), "liquid cash at year end"},
+			{"Net worth", formatMoney(t.NetWorth, rep.Commodity, 0), end},
+			{
+				"Savings rate",
+				dash(t.HasSavings, formatPercent(t.Savings)),
+				"of take-home income, " + cases(rep.Yearly, "all years", "whole year"),
+			},
+			{"Daily spending", money(t.DailyExp), avg},
+			{"Cash runway", dash(t.HasRunways, formatDays(t.ShortRun)), "liquid cash " + end},
 			{"FIRE number", dash(t.HasRunways, formatMoney(t.Fire, rep.Commodity, 0)),
 				fmt.Sprintf("%dx annual spending", rep.FireFactor)},
 		},
@@ -115,11 +124,11 @@ func renderMetricsHTML(w io.Writer, rep metricsReport) error {
 			savingsChart(rep),
 		},
 		ShowAge: rep.Age > 0,
-		Total:   toRow("Year", t),
+		Total:   toRow(t.Label, t),
 		Notes:   metricsNotes(rep),
 	}
-	for _, m := range rep.Months {
-		page.Rows = append(page.Rows, toRow(monthLabel(m.Period), m))
+	for _, m := range rep.Rows {
+		page.Rows = append(page.Rows, toRow(m.Name, m))
 	}
 	tmpl, err := template.New("metrics").Parse(metricsTemplateText)
 	if err != nil {
@@ -135,47 +144,41 @@ func metricsSubtitle(rep metricsReport) string {
 	return "Amounts in " + rep.Commodity + "; balances at market value"
 }
 
-// monthLabel turns "2026-03" into "Mar 2026".
-func monthLabel(period string) string {
-	t, err := time.Parse("2006-01", period)
-	if err != nil {
-		return period
-	}
-	return t.Format("Jan 2006")
-}
-
-// monthSlots lays out the twelve month columns across the plot.
-func monthSlots(rep metricsReport, tip func(m monthMetrics) string) []svgMonth {
-	n := float64(len(rep.Months))
-	slot := (plotRight - plotLeft) / n
-	months := make([]svgMonth, len(rep.Months))
-	for i, m := range rep.Months {
+// slots lays out one column per row (a month or a year) across the plot.
+func slots(rep metricsReport, tip func(m periodMetrics) string) []svgSlot {
+	slot := (plotRight - plotLeft) / float64(max(len(rep.Rows), 1))
+	out := make([]svgSlot, len(rep.Rows))
+	for i, m := range rep.Rows {
 		x0 := plotLeft + slot*float64(i)
-		months[i] = svgMonth{
+		out[i] = svgSlot{
 			X:     round1(x0 + slot/2),
 			HitX:  round1(x0),
 			HitW:  round1(slot),
-			Label: monthLabel(m.Period)[:3],
-			Tip:   monthLabel(m.Period) + " · " + tip(m),
+			Label: m.Tick,
+			Tip:   m.Name + " · " + tip(m),
 		}
 	}
-	return months
+	return out
 }
 
 func netWorthChart(rep metricsReport) svgChart {
-	vals := make([]float64, len(rep.Months))
-	for i, m := range rep.Months {
+	vals := make([]float64, len(rep.Rows))
+	for i, m := range rep.Rows {
 		vals[i] = m.NetWorth
 	}
 	scale := newScale(vals, compactNumber)
-	c := baseChart("Net worth", "Assets minus liabilities at each month end", scale)
-	c.Months = monthSlots(rep, func(m monthMetrics) string {
+	c := baseChart(
+		"Net worth",
+		"Assets minus liabilities at the end of each "+cases(rep.Yearly, "year", "month"),
+		scale,
+	)
+	c.Slots = slots(rep, func(m periodMetrics) string {
 		return "Net worth " + formatMoney(m.NetWorth, rep.Commodity, 2)
 	})
 
 	var line, area strings.Builder
 	for i, v := range vals {
-		x, y := c.Months[i].X, scale.y(v)
+		x, y := c.Slots[i].X, scale.y(v)
 		if i == 0 {
 			fmt.Fprintf(&line, "M%s %s", f1(x), f1(y))
 			fmt.Fprintf(&area, "M%s %s L%s %s", f1(x), f1(c.BaselineY), f1(x), f1(y))
@@ -186,8 +189,8 @@ func netWorthChart(rep metricsReport) svgChart {
 	}
 	if len(vals) > 0 {
 		last := len(vals) - 1
-		fmt.Fprintf(&area, " L%s %s Z", f1(c.Months[last].X), f1(c.BaselineY))
-		x, y := c.Months[last].X, scale.y(vals[last])
+		fmt.Fprintf(&area, " L%s %s Z", f1(c.Slots[last].X), f1(c.BaselineY))
+		x, y := c.Slots[last].X, scale.y(vals[last])
 		c.EndDot = &svgLabel{X: x, Y: round1(y)}
 		c.Label = &svgLabel{X: x, Y: round1(y - 10), Text: formatMoney(vals[last], rep.Commodity, 0)}
 	}
@@ -197,36 +200,43 @@ func netWorthChart(rep metricsReport) svgChart {
 
 func savingsChart(rep metricsReport) svgChart {
 	var vals []float64
-	for _, m := range rep.Months {
+	for _, m := range rep.Rows {
 		if m.HasSavings {
 			vals = append(vals, m.Savings)
 		}
 	}
 	scale := newScale(vals, func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" })
-	c := baseChart("Savings rate", "Share of take-home income not spent, per month", scale)
-	c.Months = monthSlots(rep, func(m monthMetrics) string {
+	c := baseChart(
+		"Savings rate",
+		"Share of take-home income not spent, per "+cases(rep.Yearly, "year", "month"),
+		scale,
+	)
+	c.Slots = slots(rep, func(m periodMetrics) string {
 		if !m.HasSavings {
 			return "no take-home income"
 		}
 		return "Savings rate " + formatPercent(m.Savings)
 	})
 
-	width := math.Min(barMaxWidth, c.Months[0].HitW*0.6)
+	if len(c.Slots) == 0 {
+		return c
+	}
+	width := math.Min(barMaxWidth, c.Slots[0].HitW*0.6)
 	lastIdx := -1
-	for i, m := range rep.Months {
+	for i, m := range rep.Rows {
 		if !m.HasSavings {
 			continue
 		}
 		lastIdx = i
-		c.Bars = append(c.Bars, barPath(c.Months[i].X-width/2, width, scale.y(m.Savings), c.BaselineY))
+		c.Bars = append(c.Bars, barPath(c.Slots[i].X-width/2, width, scale.y(m.Savings), c.BaselineY))
 	}
 	if lastIdx >= 0 {
-		m := rep.Months[lastIdx]
+		m := rep.Rows[lastIdx]
 		y := scale.y(m.Savings) - 6 // above a positive bar's cap
 		if m.Savings < 0 {
 			y += 20 // below a negative bar's cap
 		}
-		c.Label = &svgLabel{X: c.Months[lastIdx].X, Y: round1(y), Text: formatPercent(m.Savings)}
+		c.Label = &svgLabel{X: c.Slots[lastIdx].X, Y: round1(y), Text: formatPercent(m.Savings)}
 	}
 	return c
 }

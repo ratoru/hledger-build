@@ -82,12 +82,13 @@ const defaultToml = `# hledger-build.toml
 # enabled = false
 # args    = ["balance", "--budget", "--monthly", "--no-elide"]
 #
-# Monthly financial metrics ({year}-metrics.html): daily spending, savings
-# rate, net worth, runway, FIRE number. Set your age to unlock AAW/PAW.
+# Financial metrics, per year (metrics.html) and per month ({year}-metrics.html):
+# daily spending, savings rate, net worth, runway, FIRE number. Set your age
+# (this year's) to unlock AAW/PAW.
 # [reports.metrics]
 # enabled     = true
 # fire_factor = 25          # FIRE multiplier (default 25 = 4% rule)
-# age         = 0           # Set your age to enable AAW/PAW wealth benchmarks (0 = skip)
+# age         = 0           # Your age this year, for AAW/PAW wealth benchmarks (0 = skip)
 # currency    = ""          # eg "USD" to express everything in USD (default: the main commodity)
 # [reports.metrics.accounts]
 # exclude_expenses = ["expenses:taxes"]           # pay deductions, excluded from daily avg

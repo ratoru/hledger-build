@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -58,10 +59,10 @@ func TestParseTidyCSV(t *testing.T) {
 		period, comm string
 		want         float64
 	}{
-		{"2026-01", "$", 2000}, // summed across accounts
-		{"2026-01", "VTI", 5},
-		{"2026-01", "EUR", 1234.5},
-		{"2026-02", "$", 2000},
+		{"2026-01-01", "$", 2000}, // summed across accounts
+		{"2026-01-01", "VTI", 5},
+		{"2026-01-01", "EUR", 1234.5},
+		{"2026-02-01", "$", 2000},
 	}
 	for _, c := range checks {
 		if v := got[c.period][c.comm]; v != c.want {
@@ -108,31 +109,34 @@ func TestComputeMetrics(t *testing.T) {
 	// January 2026 only: $3,100 spent, $4,000 gross pay, $400 tax deducted,
 	// $10,000 assets ($1,000 of it cash), $2,000 owed.
 	data := map[string]map[string]float64{
-		"expenses":    {"2026-01": 3100},
-		"revenue":     {"2026-01": -4000},
-		"deductions":  {"2026-01": 400},
-		"assets":      {"2026-01": 10000},
-		"liabilities": {"2026-01": -2000},
-		"cash":        {"2026-01": 1000},
+		"expenses":    {"2026-01-01": 3100},
+		"revenue":     {"2026-01-01": -4000},
+		"deductions":  {"2026-01-01": 400},
+		"assets":      {"2026-01-01": 10000},
+		"liabilities": {"2026-01-01": -2000},
+		"cash":        {"2026-01-01": 1000},
 	}
-	get := func(name, period string) float64 {
-		if period == "2026-01" {
-			return data[name][period]
+	get := func(name, key string) float64 {
+		if key == "2026-01-01" {
+			return data[name][key]
 		}
 		// Later months: no flows, balances carried forward.
 		switch name {
 		case "assets", "liabilities", "cash":
-			return data[name]["2026-01"]
+			return data[name]["2026-01-01"]
 		}
 		return 0
 	}
-	opts := metricsOptions{Year: 2026, FireFactor: 25, Age: 30}
-	rep := computeMetrics(opts, "$", get)
+	opts := metricsOptions{Year: 2026, FireFactor: 25, Age: 30, AgeYear: 2026}
+	rep := computeMetrics(opts, "$", metricsPeriods(false, 2026, 2026), dateSpan{}, get)
 
-	if len(rep.Months) != 12 {
-		t.Fatalf("got %d months, want 12", len(rep.Months))
+	if len(rep.Rows) != 12 || rep.Yearly || rep.Span != "2026" {
+		t.Fatalf("got %d rows (yearly %v, span %q), want the 12 months of 2026", len(rep.Rows), rep.Yearly, rep.Span)
 	}
-	jan := rep.Months[0]
+	jan := rep.Rows[0]
+	if jan.Label != "2026-01" || jan.Name != "Jan 2026" || jan.Tick != "Jan" {
+		t.Errorf("jan labels = %q %q %q", jan.Label, jan.Name, jan.Tick)
+	}
 	if !approx(jan.DailyExp, 100) || !approx(jan.DailyInc, 4000.0/31) {
 		t.Errorf("jan daily exp/inc = %v/%v, want 100/%v", jan.DailyExp, jan.DailyInc, 4000.0/31)
 	}
@@ -150,7 +154,7 @@ func TestComputeMetrics(t *testing.T) {
 		t.Errorf("jan FIRE = %v", jan.Fire)
 	}
 
-	feb := rep.Months[1]
+	feb := rep.Rows[1]
 	if feb.HasSavings || feb.HasRunways {
 		t.Errorf("feb has no income or spending, want no savings/runway: %+v", feb)
 	}
@@ -216,43 +220,32 @@ func TestNewScaleIncludesZero(t *testing.T) {
 	}
 }
 
-func TestDaysInMonth(t *testing.T) {
-	tests := []struct {
-		year  int
-		month time.Month
-		want  int
-	}{
-		{2024, time.February, 29},
-		{2023, time.February, 28},
-		{2024, time.April, 30},
-		{2024, time.December, 31},
-	}
-	for _, tc := range tests {
-		if got := daysInMonth(tc.year, tc.month); got != tc.want {
-			t.Errorf("daysInMonth(%d, %s) = %d, want %d", tc.year, tc.month, got, tc.want)
-		}
-	}
-}
-
 // ── Rendering ─────────────────────────────────────────────────────────────────
 
 func sampleReport() metricsReport {
-	get := func(name, period string) float64 {
-		switch name {
-		case "expenses":
-			return 900
-		case "revenue":
-			return -3000
-		case "assets":
-			return 5000
-		case "cash":
-			return 1000
-		}
-		return 0
-	}
-	rep := computeMetrics(metricsOptions{Year: 2026, FireFactor: 25}, "$", get)
+	rep := computeMetrics(metricsOptions{Year: 2026, FireFactor: 25}, "$",
+		metricsPeriods(false, 2026, 2026), dateSpan{}, sampleGet)
 	rep.Ignored = []string{"<VTI>"}
 	return rep
+}
+
+func sampleGet(name, _ string) float64 {
+	switch name {
+	case "expenses":
+		return 900
+	case "revenue":
+		return -3000
+	case "assets":
+		return 5000
+	case "cash":
+		return 1000
+	}
+	return 0
+}
+
+func sampleYearlyReport() metricsReport {
+	opts := metricsOptions{FireFactor: 25, Age: 40, AgeYear: 2026}
+	return computeMetrics(opts, "$", metricsPeriods(true, 2024, 2026), dateSpan{}, sampleGet)
 }
 
 func TestRenderMetricsHTML(t *testing.T) {
@@ -412,5 +405,163 @@ func TestMetricsConfigDefaults(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// ── One row per year ──────────────────────────────────────────────────────────
+
+func TestMetricsPeriodsYearly(t *testing.T) {
+	ps := metricsPeriods(true, 2024, 2026)
+	if len(ps) != 3 {
+		t.Fatalf("got %d periods, want 3", len(ps))
+	}
+	p := ps[0]
+	if p.Key != "2024-01-01" || p.Label != "2024" || p.Name != "2024" || p.Tick != "2024" || p.Year != 2024 {
+		t.Errorf("first period = %+v", p)
+	}
+	if days := coveredDays(p, dateSpan{}); days != 366 {
+		t.Errorf("2024 has %v days, want 366", days)
+	}
+}
+
+// TestComputeMetricsYearly verifies yearly rows, the all-years total, and the
+// age used for each year.
+func TestComputeMetricsYearly(t *testing.T) {
+	rep := sampleYearlyReport()
+	if !rep.Yearly || rep.Span != "2024–2026" || len(rep.Rows) != 3 {
+		t.Fatalf("yearly %v, span %q, %d rows", rep.Yearly, rep.Span, len(rep.Rows))
+	}
+	y24 := rep.Rows[0]
+	if !approx(y24.DailyExp, 900.0/366) || !approx(y24.Savings, 70) {
+		t.Errorf("2024: daily exp %v, savings %v; want %v, 70", y24.DailyExp, y24.Savings, 900.0/366)
+	}
+	// Age 40 in 2026, so 38 in 2024.
+	if want := 3000.0 / 366 * 365 * 38 / 10 / 2; !approx(y24.AAW, want) {
+		t.Errorf("2024 AAW = %v, want %v", y24.AAW, want)
+	}
+	tot := rep.Total
+	if tot.Label != "All years" || !approx(tot.DailyExp, 2700.0/(366+365+365)) || !approx(tot.Savings, 70) {
+		t.Errorf("total = %+v", tot)
+	}
+	if rep.Age != 40 {
+		t.Errorf("report age = %d, want 40 (the last year's)", rep.Age)
+	}
+}
+
+func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+
+// TestComputeMetricsTxnSpan verifies that daily figures count only the days
+// with transactions, so a year in progress, or a first year whose records
+// start mid-year, isn't diluted by the days without any.
+func TestComputeMetricsTxnSpan(t *testing.T) {
+	// Transactions from 2025-07-01 to 2026-03-09: 184 days in 2025, 68 in 2026.
+	txns := dateSpan{day(2025, time.July, 1), day(2026, time.March, 10)}
+	opts := metricsOptions{FireFactor: 25}
+	rep := computeMetrics(opts, "$", metricsPeriods(true, 2024, 2026), txns, sampleGet)
+
+	for i, want := range []float64{0, 900.0 / 184, 900.0 / 68} {
+		if got := rep.Rows[i].DailyExp; !approx(got, want) {
+			t.Errorf("%s daily exp = %v, want %v", rep.Rows[i].Label, got, want)
+		}
+	}
+	if rep.Rows[0].HasRunways {
+		t.Error("2024 has no transactions, want no runways")
+	}
+	// 2024 has no transactions, so it adds no days (sampleGet's flows for it
+	// are left out too, but they'd be zero in a real journal).
+	if got, want := rep.Total.DailyExp, 2700.0/(184+68); !approx(got, want) {
+		t.Errorf("total daily exp = %v, want %v", got, want)
+	}
+	if rep.DataSpan != "2025-07-01 to 2026-03-09" {
+		t.Errorf("DataSpan = %q", rep.DataSpan)
+	}
+	if notes := fmt.Sprint(
+		metricsNotes(rep),
+	); !strings.Contains(
+		notes,
+		"transactions run from 2025-07-01 to 2026-03-09",
+	) {
+		t.Errorf("notes don't mention the data span: %s", notes)
+	}
+
+	// Months: March counts 9 days; April, after the last transaction, none.
+	monthly := computeMetrics(metricsOptions{Year: 2026, FireFactor: 25}, "$",
+		metricsPeriods(false, 2026, 2026), txns, sampleGet)
+	if got := monthly.Rows[2].DailyExp; !approx(got, 900.0/9) {
+		t.Errorf("march daily exp = %v, want %v", got, 900.0/9)
+	}
+	if got := monthly.Rows[3].DailyExp; got != 0 {
+		t.Errorf("april daily exp = %v, want 0", got)
+	}
+
+	// Transactions covering the whole report change nothing.
+	full := computeMetrics(opts, "$", metricsPeriods(true, 2025, 2026),
+		dateSpan{day(2024, time.March, 1), day(2027, time.January, 1)}, sampleGet)
+	if full.DataSpan != "" || !approx(full.Rows[0].DailyExp, 900.0/365) {
+		t.Errorf("DataSpan = %q, 2025 daily exp = %v; want none, %v", full.DataSpan, full.Rows[0].DailyExp, 900.0/365)
+	}
+}
+
+func TestParseTxnSpan(t *testing.T) {
+	stats := "Main file           : .../main.journal\n" +
+		"Txns span           : 2025-01-01 to 2027-01-01 (730 days)\n" +
+		"Last txn            : 2026-12-31 (18 days from now)\n"
+	want := dateSpan{day(2025, time.January, 1), day(2027, time.January, 1)}
+	if got := parseTxnSpan(stats); got != want {
+		t.Errorf("parseTxnSpan = %v, want %v", got, want)
+	}
+	if got := parseTxnSpan("Txns : 0\n"); got != (dateSpan{}) {
+		t.Errorf("parseTxnSpan with no transactions = %v, want zero", got)
+	}
+}
+
+func TestParseYears(t *testing.T) {
+	tests := []struct {
+		in          string
+		first, last int
+		ok          bool
+	}{
+		{"2022-2026", 2022, 2026, true},
+		{"2026", 2026, 2026, true},
+		{"2026-2022", 0, 0, false},
+		{"twenty", 0, 0, false},
+		{"", 0, 0, false},
+	}
+	for _, tc := range tests {
+		first, last, err := parseYears(tc.in)
+		if (err == nil) != tc.ok || first != tc.first || last != tc.last {
+			t.Errorf("parseYears(%q) = %d, %d, %v", tc.in, first, last, err)
+		}
+	}
+}
+
+func TestRenderMetricsYearly(t *testing.T) {
+	var buf bytes.Buffer
+	if err := renderMetricsHTML(&buf, sampleYearlyReport()); err != nil {
+		t.Fatalf("renderMetricsHTML: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"<title>Financial metrics 2024–2026</title>",
+		"<h2>By year</h2>",
+		"<th>Year</th>",
+		"<title>2025 · Savings rate 70.0%</title>",
+		"at the end of 2026",
+		"<td>All years</td>",
+		"at your age each year (40 in 2026)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("HTML missing %q", want)
+		}
+	}
+
+	buf.Reset()
+	if err := renderMetricsText(&buf, sampleYearlyReport()); err != nil {
+		t.Fatalf("renderMetricsText: %v", err)
+	}
+	for _, want := range []string{"Financial Metrics: 2024–2026", "Year ", "\n2025 ", "All Avg"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("text output missing %q:\n%s", want, buf.String())
+		}
 	}
 }

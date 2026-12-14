@@ -34,7 +34,7 @@ when you're ready.
 | `hledger-build unknown`               | List uncategorized transactions with their CSV records (`--json` for scripts/agents) |
 | `hledger-build categorize`            | Interactive fzf workflow to write categorization rules                              |
 | `hledger-build consolidate <rules>`   | Merge if-blocks with identical assignments in a rules file                          |
-| `hledger-build metrics --year <YEAR>` | Print the financial metrics for one year in the terminal                            |
+| `hledger-build metrics [--year Y]`    | Print the financial metrics per year, or per month of one year                      |
 | `hledger-build clean`                 | Remove all generated files and reset the build cache                                |
 
 ## Directory layout
@@ -78,6 +78,7 @@ my-ledger/
 ├── reports/                    # all generated reports land here
 │   ├── index.html              # start here: links to everything below
 │   ├── overview.html           # all years: net worth, income, holdings
+│   ├── metrics.html            # all years: savings rate, net worth, runway per year
 │   ├── 2026.html               # year dashboard
 │   ├── 2026-metrics.html       # savings rate, net worth, runway, FIRE number
 │   ├── 2026-all.journal
@@ -335,7 +336,8 @@ Open **`reports/index.html`** in your browser: it links everything below.
 | `index.html`             | Links to all reports                                                              |
 | `{year}.html`            | Year dashboard: income statement, spending, balance sheet, cash flow, holdings... |
 | `overview.html`          | All years: net worth and income per year, holdings                                |
-| `{year}-metrics.html`    | Monthly personal finance metrics (see below)                                      |
+| `metrics.html`           | Personal finance metrics per year, across all years (see below)                   |
+| `{year}-metrics.html`    | Personal finance metrics per month of the year (see below)                        |
 | `{year}-all.journal`     | All transactions of the year (`hledger print`)                                    |
 | `{year}-unknown.journal` | Unclassified transactions for review                                              |
 
@@ -360,9 +362,10 @@ you exactly what a rules change did to your data.
 
 ### Financial metrics report
 
-hledger has no way to compute these, so hledger-build does. The metrics report
-computes personal finance numbers month by month, with charts of net worth and
-savings rate:
+hledger has no way to compute these, so hledger-build does. The metrics reports
+compute personal finance numbers, with charts of net worth and savings rate:
+`metrics.html` has one row per year, to follow them over the years, and
+`{year}-metrics.html` one row per month of that year.
 
 | Metric       | Meaning                                                                    |
 | ------------ | -------------------------------------------------------------------------- |
@@ -387,9 +390,16 @@ to express everything in that commodity, with spending and income valued on the
 day they happened. The report uses one commodity; it says if it left any
 others out.
 
-`hledger-build metrics --year 2026` prints the same report in the terminal,
-with the same `[reports.metrics]` settings. Flags such as `--currency` or
-`--fire-factor` override them for one run.
+Daily figures average over the days with transactions only, from the first
+transaction to the last. So a year still in progress, or a first year whose
+records start in June, doesn't look like a frugal one; the report notes the
+dates when they don't cover all of it. `age` is your age this year: earlier
+years use the age you had then.
+
+`hledger-build metrics` prints the per-year report in the terminal, and
+`hledger-build metrics --year 2026` the months of 2026, with the same
+`[reports.metrics]` settings. Flags such as `--currency` or `--fire-factor`
+override them for one run; `--years 2022-2026` picks the years.
 
 ## `hledger-build.toml` reference
 
@@ -459,7 +469,7 @@ Everything is optional.
 # [reports.metrics]
 # enabled     = true
 # fire_factor = 25    # FIRE multiplier (4% rule = 25)
-# age         = 0     # set to your age to enable AAW/PAW columns (0 = skip)
+# age         = 0     # your age this year, to enable AAW/PAW columns (0 = skip)
 # currency    = ""    # e.g. "USD" to express everything in USD (default: the main commodity)
 
 # [reports.metrics.accounts]

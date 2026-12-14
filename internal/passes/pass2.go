@@ -20,9 +20,10 @@ import (
 // year with -p. For each year in [FirstYear, CurrentYear] it produces:
 //   - {year}-all.journal and {year}-unknown.journal (plain text, for diffs)
 //   - {year}.html, the year dashboard (one 'hledger run -O html')
-//   - {year}-metrics.html, hledger-build's own metrics report
+//   - {year}-metrics.html, hledger-build's own metrics report, per month
 //
-// plus overview.html across all years, and one step per custom report.
+// plus overview.html and metrics.html (per year) across all years, and one
+// step per custom report.
 //
 // Every step depends on all files the main journal includes, because any
 // file can contain transactions for any year (eg a statement spanning New
@@ -77,32 +78,13 @@ func GeneratePass2Steps(ctx context.Context, cfg *config.Config) ([]runner.Step,
 		}
 
 		if cfg.Reports.Metrics.Enabled && cfg.SelfBinary != "" {
-			mc := cfg.Reports.Metrics
-			metricsOutput := reports + "/" + yearStr + "-metrics.html"
-			// Every setting is passed explicitly: the metrics command would read
-			// them from the config itself, but not when --config names a file
-			// it cannot find on its own.
-			steps = append(steps, runner.Step{
-				ID:      metricsOutput,
-				Output:  metricsOutput,
-				Deps:    deps,
-				Command: cfg.SelfBinary,
-				Args: []string{
-					"metrics",
-					"--file", cfg.MainJournal,
-					"--year", yearStr,
-					"--format", "html",
-					"--fire-factor", strconv.Itoa(mc.FireFactor),
-					"--exclude-expenses", strings.Join(mc.Accounts.ExcludeExpenses, ","),
-					"--exclude-revenue", strings.Join(mc.Accounts.ExcludeRevenue, ","),
-					"--cash-assets", mc.Accounts.CashAssets,
-					"--currency", mc.Currency,
-					"--age", strconv.Itoa(mc.Age),
-				},
-				CaptureStdout: true,
-				Pass:          2,
-			})
+			steps = append(steps, metricsStep(cfg, reports+"/"+yearStr+"-metrics.html", deps, "--year", yearStr))
 		}
+	}
+
+	if cfg.Reports.Metrics.Enabled && cfg.SelfBinary != "" {
+		years := fmt.Sprintf("%d-%d", cfg.FirstYear, cfg.CurrentYear)
+		steps = append(steps, metricsStep(cfg, reports+"/metrics.html", deps, "--years", years))
 	}
 
 	if cfg.Reports.Overview.Enabled {
@@ -118,6 +100,31 @@ func GeneratePass2Steps(ctx context.Context, cfg *config.Config) ([]runner.Step,
 	steps = append(steps, generateCustomReportSteps(cfg, deps)...)
 
 	return steps, nil
+}
+
+// metricsStep runs hledger-build's own metrics command, per month of a year
+// (--year) or per year (--years). Every setting is passed explicitly, so that
+// changing one rebuilds the report, and so that the command gets them even
+// when --config names a file it cannot find on its own.
+func metricsStep(cfg *config.Config, output string, deps []string, period ...string) runner.Step {
+	mc := cfg.Reports.Metrics
+	return runner.Step{
+		ID:      output,
+		Output:  output,
+		Deps:    deps,
+		Command: cfg.SelfBinary,
+		Args: slices.Concat([]string{"metrics", "--file", cfg.MainJournal}, period, []string{
+			"--format", "html",
+			"--fire-factor", strconv.Itoa(mc.FireFactor),
+			"--exclude-expenses", strings.Join(mc.Accounts.ExcludeExpenses, ","),
+			"--exclude-revenue", strings.Join(mc.Accounts.ExcludeRevenue, ","),
+			"--cash-assets", mc.Accounts.CashAssets,
+			"--currency", mc.Currency,
+			"--age", strconv.Itoa(mc.Age),
+		}),
+		CaptureStdout: true,
+		Pass:          2,
+	}
 }
 
 // mainJournalDeps returns the main journal and every file it transitively

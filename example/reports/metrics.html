@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Financial metrics 2025–2026</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f3f2ee;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11,11,11,0.10);
+  --series: #2a78d6;
+  --hover: rgba(11,11,11,0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255,255,255,0.10);
+    --series: #3987e5;
+    --hover: rgba(255,255,255,0.05);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
+  --muted: #898781; --grid: #2c2c2a; --axis: #383835;
+  --border: rgba(255,255,255,0.10); --series: #3987e5; --hover: rgba(255,255,255,0.05);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 32px 16px 48px;
+  background: var(--page); color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.4;
+}
+main { max-width: 960px; margin: 0 auto; }
+nav a { color: var(--ink-2); font-size: 14px; }
+h1 { font-size: 22px; margin: 12px 0 2px; }
+.subtitle { color: var(--ink-2); margin: 0 0 20px; font-size: 14px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 20px; margin-bottom: 16px;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 24px; font-weight: 600; margin: 2px 0; }
+.tile .note { color: var(--muted); font-size: 12px; }
+h2 { font-size: 16px; margin: 0; }
+.card .desc { color: var(--ink-2); font-size: 13px; margin: 2px 0 8px; }
+svg { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { font-family: inherit; }
+.tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--axis); stroke-width: 1; }
+.line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.area { fill: var(--series); opacity: 0.1; }
+.bar { fill: var(--series); }
+.dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
+.value-label { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.hit { fill: transparent; }
+.hit:hover { fill: var(--hover); }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 6px 10px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { color: var(--ink-2); font-weight: 600; border-bottom: 1px solid var(--axis); }
+tbody td { border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+tfoot td { font-weight: 600; font-variant-numeric: tabular-nums; border-top: 1px solid var(--axis); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; margin: 0; }
+dt { font-weight: 600; }
+dd { margin: 0; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="index.html">← All reports</a></nav>
+<h1>Financial metrics 2025–2026</h1>
+<p class="subtitle">Amounts in $; balances at market value</p>
+
+<section class="tiles" aria-label="Summary">
+  <div class="tile"><div class="label">Net worth</div><div class="value">$7,681</div><div class="note">at the end of 2026</div></div>
+  <div class="tile"><div class="label">Savings rate</div><div class="value">95.8%</div><div class="note">of take-home income, all years</div></div>
+  <div class="tile"><div class="label">Daily spending</div><div class="value">$0.37</div><div class="note">average over all years</div></div>
+  <div class="tile"><div class="label">Cash runway</div><div class="value">539d</div><div class="note">liquid cash at the end of 2026</div></div>
+  <div class="tile"><div class="label">FIRE number</div><div class="value">$3,385</div><div class="note">25x annual spending</div></div>
+</section>
+
+<section class="card">
+  <h2>Net worth</h2>
+  <p class="desc">Assets minus liabilities at the end of each year</p>
+  <svg viewBox="0 0 720 220" role="img" aria-label="Net worth by year; values are listed in the table below">
+    <line class="gridline" x1="64" x2="704" y1="192" y2="192"/>
+    <text class="tick" x="64" y="192" dx="-8" dy="4" text-anchor="end">0</text>
+    <line class="gridline" x1="64" x2="704" y1="150" y2="150"/>
+    <text class="tick" x="64" y="150" dx="-8" dy="4" text-anchor="end">2,000</text>
+    <line class="gridline" x1="64" x2="704" y1="108" y2="108"/>
+    <text class="tick" x="64" y="108" dx="-8" dy="4" text-anchor="end">4,000</text>
+    <line class="gridline" x1="64" x2="704" y1="66" y2="66"/>
+    <text class="tick" x="64" y="66" dx="-8" dy="4" text-anchor="end">6,000</text>
+    <line class="gridline" x1="64" x2="704" y1="24" y2="24"/>
+    <text class="tick" x="64" y="24" dx="-8" dy="4" text-anchor="end">8,000</text>
+    <line class="baseline" x1="64" x2="704" y1="192" y2="192"/>
+    <path class="area" d="M224 192 L224 99.5 L544 30.7 L544 192 Z"/>
+    <path class="line" d="M224 99.5 L544 30.7"/>
+    <circle class="dot" cx="544" cy="30.7" r="4"/>
+    <text class="value-label" x="544" y="20.7" text-anchor="end">$7,681</text>
+    <text class="tick" x="224" y="220" dy="-8" text-anchor="middle">2025</text>
+    <rect class="hit" x="64" y="24" width="320" height="192"><title>2025 · Net worth $4,404.08</title></rect>
+    <text class="tick" x="544" y="220" dy="-8" text-anchor="middle">2026</text>
+    <rect class="hit" x="384" y="24" width="320" height="192"><title>2026 · Net worth $7,680.67</title></rect>
+  </svg>
+</section>
+<section class="card">
+  <h2>Savings rate</h2>
+  <p class="desc">Share of take-home income not spent, per year</p>
+  <svg viewBox="0 0 720 220" role="img" aria-label="Savings rate by year; values are listed in the table below">
+    <line class="gridline" x1="64" x2="704" y1="192" y2="192"/>
+    <text class="tick" x="64" y="192" dx="-8" dy="4" text-anchor="end">0%</text>
+    <line class="gridline" x1="64" x2="704" y1="150" y2="150"/>
+    <text class="tick" x="64" y="150" dx="-8" dy="4" text-anchor="end">25%</text>
+    <line class="gridline" x1="64" x2="704" y1="108" y2="108"/>
+    <text class="tick" x="64" y="108" dx="-8" dy="4" text-anchor="end">50%</text>
+    <line class="gridline" x1="64" x2="704" y1="66" y2="66"/>
+    <text class="tick" x="64" y="66" dx="-8" dy="4" text-anchor="end">75%</text>
+    <line class="gridline" x1="64" x2="704" y1="24" y2="24"/>
+    <text class="tick" x="64" y="24" dx="-8" dy="4" text-anchor="end">100%</text>
+    <line class="baseline" x1="64" x2="704" y1="192" y2="192"/>
+    <path class="bar" d="M212 192 V38.4 Q212 34.4 216 34.4 H232 Q236 34.4 236 38.4 V192 Z"/>
+    <path class="bar" d="M532 192 V31.8 Q532 27.8 536 27.8 H552 Q556 27.8 556 31.8 V192 Z"/>
+    <text class="value-label" x="544" y="21.8" text-anchor="middle">97.7%</text>
+    <text class="tick" x="224" y="220" dy="-8" text-anchor="middle">2025</text>
+    <rect class="hit" x="64" y="24" width="320" height="192"><title>2025 · Savings rate 93.8%</title></rect>
+    <text class="tick" x="544" y="220" dy="-8" text-anchor="middle">2026</text>
+    <rect class="hit" x="384" y="24" width="320" height="192"><title>2026 · Savings rate 97.7%</title></rect>
+  </svg>
+</section>
+<section class="card">
+  <h2>By year</h2>
+  <p class="desc">Daily figures are averages over the year (or all years).</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr>
+      <th>Year</th><th>Daily spending</th><th>Daily income</th><th>Net worth</th><th>Savings rate</th>
+      <th>Cash runway</th><th>Asset runway</th><th>FIRE number</th><th>Min AAW</th><th>Min PAW</th>
+    </tr></thead>
+    <tbody>
+      <tr><td>2025</td><td>$0.54</td><td>$8.77</td><td>$4,404.08</td><td>93.8%</td>
+        <td>368d</td><td>8,101d</td><td>$4,960.50</td><td>$3,840.00</td><td>$15,360.00</td></tr>
+      <tr><td>2026</td><td>$0.20</td><td>$8.77</td><td>$7,680.67</td><td>97.7%</td>
+        <td>1,008d</td><td>38,716d</td><td>$1,810.25</td><td>$4,000.00</td><td>$16,000.00</td></tr>
+    </tbody>
+    <tfoot>
+      <tr><td>All years</td><td>$0.37</td><td>$8.77</td><td>$7,680.67</td><td>95.8%</td>
+        <td>539d</td><td>20,703d</td><td>$3,385.38</td><td>$4,000.00</td><td>$16,000.00</td></tr></tfoot>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Notes</h2>
+  <dl>
+    <dt>Daily Exp/Inc</dt><dd>average for the year/all years, excl. pay deductions, windfalls and capital gains</dd>
+    <dt>Net Worth</dt><dd>assets minus liabilities at end of period</dd>
+    <dt>Savings%</dt><dd>(take-home income - expenses) / take-home income</dd>
+    <dt>Short Runway</dt><dd>liquid cash / daily expense</dd>
+    <dt>Long Runway</dt><dd>total assets / daily expense</dd>
+    <dt>FIRE#</dt><dd>25x annual expenses (Financial Independence, Retire Early)</dd>
+    <dt>AAW/PAW</dt><dd>target net worth benchmarks (Average/Prodigious Accumulator of Wealth) at your age each year (25 in 2026)</dd>
+    <dt>Valuation</dt><dd>spending and income at cost; net worth and runways at market value at the end of each period</dd>
+  </dl>
+</section>
+</main>
+</body>
+</html>

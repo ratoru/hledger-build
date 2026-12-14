@@ -38,6 +38,11 @@ command: hledger
 args: -n -f main.journal run -p 2024 -O html -- echo Finances 2024 -- incomestatement --monthly --row-total --cost --chart=net -- balance type:X --depth 2 --sort-amount --cost --chart -- balancesheet --monthly --market --infer-market-prices --chart=net -- cashflow --monthly --chart=net -- holdings --chart -- transactions unknown
 deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/journal/2023/jan.journal sources/bank1/checking/journal/2024/jan.journal sources/bank2/savings/journal/2023/jan.journal sources/bank2/savings/journal/2024/jan.journal sources/imports.journal
 
+output: reports/metrics.html
+command: hledger-build
+args: metrics --file main.journal --years 2023-2024 --format html --fire-factor 25 --exclude-expenses expenses:taxes --exclude-revenue revenue:gift,type:G --cash-assets assets:cash --currency  --age 0
+deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/journal/2023/jan.journal sources/bank1/checking/journal/2024/jan.journal sources/bank2/savings/journal/2023/jan.journal sources/bank2/savings/journal/2024/jan.journal sources/imports.journal
+
 output: reports/overview.html
 command: hledger
 args: -n -f main.journal run -e 2025 -O html -- echo All years -- balancesheet --yearly --market --infer-market-prices --chart=net -- incomestatement --yearly --cost --chart=net -- holdings --chart

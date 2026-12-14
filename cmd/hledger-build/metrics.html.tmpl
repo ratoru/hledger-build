@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Financial metrics {{.Year}}</title>
+<title>Financial metrics {{.Span}}</title>
 <style>
 :root {
   color-scheme: light;
@@ -88,20 +88,21 @@ dd { margin: 0; color: var(--ink-2); }
 <body>
 <main>
 <nav><a href="index.html">← All reports</a></nav>
-<h1>Financial metrics {{.Year}}</h1>
+<h1>Financial metrics {{.Span}}</h1>
 <p class="subtitle">{{.Subtitle}}</p>
 
-<section class="tiles" aria-label="Year summary">
+<section class="tiles" aria-label="Summary">
 {{- range .Tiles}}
   <div class="tile"><div class="label">{{.Label}}</div><div class="value">{{.Value}}</div><div class="note">{{.Note}}</div></div>
 {{- end}}
 </section>
 
-{{range .Charts -}}
+{{$unit := .Unit}}
+{{- range .Charts -}}
 <section class="card">
   <h2>{{.Title}}</h2>
   <p class="desc">{{.Subtitle}}</p>
-  <svg viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="{{.Title}} by month; values are listed in the table below">
+  <svg viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="{{.Title}} by {{$unit}}; values are listed in the table below">
     {{- $c := . }}
     {{- range .Ticks}}
     <line class="gridline" x1="{{$c.PlotLeft}}" x2="{{$c.PlotRight}}" y1="{{.Y}}" y2="{{.Y}}"/>
@@ -121,7 +122,7 @@ dd { margin: 0; color: var(--ink-2); }
     {{- with .Label}}
     <text class="value-label" x="{{.X}}" y="{{.Y}}" text-anchor="{{if $c.EndDot}}end{{else}}middle{{end}}">{{.Text}}</text>
     {{- end}}
-    {{- range .Months}}
+    {{- range .Slots}}
     <text class="tick" x="{{.X}}" y="{{$c.H}}" dy="-8" text-anchor="middle">{{.Label}}</text>
     <rect class="hit" x="{{.HitX}}" y="{{$c.PlotTop}}" width="{{.HitW}}" height="{{$c.PlotBottom}}"><title>{{.Tip}}</title></rect>
     {{- end}}
@@ -130,12 +131,12 @@ dd { margin: 0; color: var(--ink-2); }
 {{end -}}
 
 <section class="card">
-  <h2>By month</h2>
-  <p class="desc">Daily figures are averages over the month (or year).</p>
+  <h2>By {{.Unit}}</h2>
+  <p class="desc">Daily figures are averages over the {{if eq .Unit "year"}}year (or all years){{else}}month (or year){{end}}.</p>
   <div class="table-wrap">
   <table>
     <thead><tr>
-      <th>Month</th><th>Daily spending</th><th>Daily income</th><th>Net worth</th><th>Savings rate</th>
+      <th>{{if eq .Unit "year"}}Year{{else}}Month{{end}}</th><th>Daily spending</th><th>Daily income</th><th>Net worth</th><th>Savings rate</th>
       <th>Cash runway</th><th>Asset runway</th><th>FIRE number</th>
       {{- if .ShowAge}}<th>Min AAW</th><th>Min PAW</th>{{end}}
     </tr></thead>

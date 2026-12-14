@@ -29,11 +29,15 @@ func newMetricsCmd() *cobra.Command {
 	var opts metricsOptions
 	cmd := &cobra.Command{
 		Use:   "metrics",
-		Short: "Compute monthly personal finance metrics for a single year",
-		Long: `Compute monthly personal finance metrics for a single year.
+		Short: "Compute personal finance metrics: per year, or per month of one year",
+		Long: `Compute personal finance metrics: savings rate, net worth, runway and more.
+
+Without --year, there is one row per year, over all the project's years, as
+in reports/metrics.html. With --year, there is one row per month of that
+year, as in reports/{year}-metrics.html.
 
 Options not given on the command line come from [reports.metrics] in
-hledger-build.toml, so the output matches the {year}-metrics.html report.`,
+hledger-build.toml, so the output matches the reports.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMetrics(cmd.Context(), opts, cmd.Flags().Changed, os.Stdout)
 		},
@@ -41,7 +45,9 @@ hledger-build.toml, so the output matches the {year}-metrics.html report.`,
 	}
 	f := cmd.Flags()
 	f.StringVarP(&opts.File, "file", "f", "", "journal file (default: the main journal)")
-	f.IntVar(&opts.Year, "year", 0, "year (required)")
+	f.IntVar(&opts.Year, "year", 0, "show the months of this year (default: one row per year)")
+	f.StringVar(&opts.Years, "years", "",
+		"with one row per year, the years to show: FIRST-LAST or YEAR (default: the project's years)")
 	f.StringVar(&opts.Format, "format", "text", "output format: text or html")
 	f.IntVar(&opts.FireFactor, "fire-factor", 0, "FIRE multiplier (default: fire_factor, 25)")
 	f.StringSliceVar(
@@ -64,26 +70,31 @@ hledger-build.toml, so the output matches the {year}-metrics.html report.`,
 		"",
 		"commodity to express everything in (default: currency; if unset, the main commodity, with spending and income at cost)",
 	)
-	f.IntVar(&opts.Age, "age", 0, "age for AAW/PAW thresholds (default: age; 0 = skip)")
-	_ = cmd.MarkFlagRequired("year")
+	f.IntVar(&opts.Age, "age", 0,
+		"your age in the current year, for AAW/PAW thresholds (default: age; 0 = skip)")
 	return cmd
 }
 
 type metricsOptions struct {
 	File            string
 	Year            int
+	Years           string // "FIRST-LAST" or "YEAR", when Year is 0
 	Format          string
 	FireFactor      int
 	ExcludeExpenses []string
 	ExcludeRevenue  []string
 	CashAssets      string
 	Currency        string
-	Age             int
+	Age             int // in AgeYear
+	AgeYear         int // the project's current year; earlier years use a younger age
 }
 
-// monthMetrics holds one row of the metrics report (a month, or the year).
-type monthMetrics struct {
-	Period   string // "2026-01", or "Year"
+// periodMetrics holds one row of the metrics report: a month or a year, or
+// the total of all rows.
+type periodMetrics struct {
+	Label    string // "2026-01", "2026", or the total's label
+	Name     string // "Jan 2026" or "2026" (rows only)
+	Tick     string // chart axis label: "Jan" or "2026" (rows only)
 	DailyExp float64
 	DailyInc float64
 	NetWorth float64
@@ -99,19 +110,31 @@ type monthMetrics struct {
 	AAW, PAW float64 // only meaningful when Age > 0
 }
 
+// metricsPeriod is one row's time span, as hledger reports it.
+type metricsPeriod struct {
+	Key        string    // hledger's start_date, eg "2026-01-01"
+	Label      string    // "2026-01" or "2026"
+	Name       string    // "Jan 2026" or "2026"
+	Tick       string    // chart axis label: "Jan" or "2026"
+	Year       int       // the year it falls in
+	Start, End time.Time // End is exclusive
+}
+
 // metricsReport is everything the text and HTML renderers need.
 type metricsReport struct {
-	Year       int
+	Yearly     bool   // one row per year, rather than per month of one year
+	Span       string // "2026", or "2022–2026"
 	Commodity  string
 	Ignored    []string // other commodities found, left out of the figures
 	Converted  bool     // spending and income converted to a requested currency, not at cost
-	Months     []monthMetrics
-	Total      monthMetrics
+	DataSpan   string   // the transactions' dates, when they don't cover the whole report
+	Rows       []periodMetrics
+	Total      periodMetrics
 	FireFactor int
-	Age        int
+	Age        int // in the report's last year
 }
 
-// tidyAmounts maps "YYYY-MM" → commodity → amount.
+// tidyAmounts maps a period's start date ("2026-01-01") → commodity → amount.
 type tidyAmounts map[string]map[string]float64
 
 func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag string) bool, w io.Writer) error {
@@ -127,11 +150,33 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 		return fmt.Errorf("unknown format %q: must be text or html", opts.Format)
 	}
 
+	yearly := opts.Year == 0
+	first, last := opts.Year, opts.Year
+	switch {
+	case !yearly && opts.Years != "":
+		return errors.New("--year and --years can't be used together")
+	case yearly && opts.Years != "":
+		if first, last, err = parseYears(opts.Years); err != nil {
+			return err
+		}
+	case yearly:
+		first, last = cfg.FirstYear, cfg.CurrentYear
+		if first == 0 || last == 0 {
+			return errors.New("no years found (no raw/{year} directories, and no first_year/current_year " +
+				"in hledger-build.toml): pass --years or --year")
+		}
+	}
+	opts.AgeYear = cmp.Or(cfg.CurrentYear, last)
+	interval := "-M"
+	if yearly {
+		interval = "-Y"
+	}
+
 	baseArgs := []string{
 		"-n", "-f", opts.File,
-		"balance", "-M",
-		"-b", fmt.Sprintf("%d-01-01", opts.Year),
-		"-e", fmt.Sprintf("%d-01-01", opts.Year+1),
+		"balance", interval,
+		"-b", fmt.Sprintf("%d-01-01", first),
+		"-e", fmt.Sprintf("%d-01-01", last+1),
 		"-O", "csv", "--layout=tidy", "-N", "--depth", "1",
 	}
 	// Collapse everything into one commodity. Spending and income count at
@@ -178,14 +223,23 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 			return nil
 		})
 	}
+	var txns dateSpan
+	g.Go(func() error {
+		args := []string{"-n", "-f", opts.File, "stats"}
+		out, err := exec.CommandContext(gctx, cfg.HledgerBinary, args...).Output()
+		if err != nil {
+			return fmt.Errorf("hledger %s: %w%s", strings.Join(args, " "), err, exitStderr(err))
+		}
+		txns = parseTxnSpan(string(out))
+		return nil
+	})
 	if err := g.Wait(); err != nil {
 		return err
 	}
 
 	commodity, ignored := chooseCommodity(opts.Currency, results)
-	rep := computeMetrics(opts, commodity, func(name, period string) float64 {
-		return results[name][period][commodity]
-	})
+	rep := computeMetrics(opts, commodity, metricsPeriods(yearly, first, last), txns,
+		func(name, key string) float64 { return results[name][key][commodity] })
 	rep.Ignored = ignored
 	rep.Converted = opts.Currency != ""
 
@@ -220,52 +274,153 @@ func withMetricsConfig(opts metricsOptions, mc config.MetricsReport, changed fun
 	return opts
 }
 
-// computeMetrics derives the monthly and yearly figures. get returns the raw
-// hledger amount of a named query for a "YYYY-MM" period.
-func computeMetrics(opts metricsOptions, commodity string, get func(name, period string) float64) metricsReport {
+// parseYears parses --years: "2022-2026", or "2026" for a single year.
+func parseYears(s string) (int, int, error) {
+	a, b, isRange := strings.Cut(s, "-")
+	if !isRange {
+		b = a
+	}
+	first, err1 := strconv.Atoi(strings.TrimSpace(a))
+	last, err2 := strconv.Atoi(strings.TrimSpace(b))
+	if err1 != nil || err2 != nil || first < 1 || last < first {
+		return 0, 0, fmt.Errorf("invalid --years %q: want FIRST-LAST, eg 2022-2026, or one year", s)
+	}
+	return first, last, nil
+}
+
+// metricsPeriods lists the report's rows: the years first..last, or the
+// months of the year first (when last is the same year).
+func metricsPeriods(yearly bool, first, last int) []metricsPeriod {
+	var ps []metricsPeriod
+	if yearly {
+		for y := first; y <= last; y++ {
+			label := strconv.Itoa(y)
+			ps = append(ps, metricsPeriod{
+				Key: label + "-01-01", Label: label, Name: label, Tick: label, Year: y,
+				Start: time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC),
+				End:   time.Date(y+1, time.January, 1, 0, 0, 0, 0, time.UTC),
+			})
+		}
+		return ps
+	}
+	for m := time.January; m <= time.December; m++ {
+		start := time.Date(first, m, 1, 0, 0, 0, 0, time.UTC)
+		ps = append(ps, metricsPeriod{
+			Key:   start.Format(time.DateOnly),
+			Label: start.Format("2006-01"),
+			Name:  start.Format("Jan 2006"),
+			Tick:  start.Format("Jan"),
+			Year:  first,
+			Start: start,
+			End:   start.AddDate(0, 1, 0),
+		})
+	}
+	return ps
+}
+
+// dateSpan is a span of days: Start is the first, End the day after the last.
+// A zero span is unknown.
+type dateSpan struct{ Start, End time.Time }
+
+// computeMetrics derives each period's figures and their total. get returns
+// the raw hledger amount of a named query for a period's key. txns spans the
+// journal's transactions: daily averages count only the days in it, so a
+// year still in progress, a journal not yet imported up to today, or a first
+// year whose records start in June doesn't look like a frugal one.
+func computeMetrics(opts metricsOptions, commodity string, periods []metricsPeriod, txns dateSpan,
+	get func(name, key string) float64,
+) metricsReport {
 	rep := metricsReport{
-		Year:       opts.Year,
+		Yearly:     opts.Year == 0,
 		Commodity:  commodity,
 		FireFactor: opts.FireFactor,
-		Age:        opts.Age,
+	}
+	if len(periods) == 0 {
+		return rep
+	}
+	firstP, lastP := periods[0], periods[len(periods)-1]
+	rep.Span = strconv.Itoa(firstP.Year)
+	if lastP.Year != firstP.Year {
+		rep.Span += "–" + strconv.Itoa(lastP.Year)
+	}
+	rep.Age = ageIn(opts, lastP.Year)
+
+	if !txns.Start.IsZero() && (txns.Start.After(firstP.Start) || txns.End.Before(lastP.End)) {
+		rep.DataSpan = txns.Start.Format(time.DateOnly) + " to " +
+			txns.End.AddDate(0, 0, -1).Format(time.DateOnly)
 	}
 
-	var totalExp, totalInc, totalDeductions, daysInYear float64
-
-	for m := time.January; m <= time.December; m++ {
-		period := fmt.Sprintf("%d-%02d", opts.Year, int(m))
-		days := float64(daysInMonth(opts.Year, m))
-		daysInYear += days
-
-		exp := get("expenses", period)
-		inc := -get("revenue", period) // revenue is negative in hledger
-		deductions := get("deductions", period)
+	var totalExp, totalInc, totalDeductions, totalDays float64
+	for _, p := range periods {
+		days := coveredDays(p, txns)
+		exp := get("expenses", p.Key)
+		inc := -get("revenue", p.Key) // revenue is negative in hledger
+		deductions := get("deductions", p.Key)
 
 		totalExp += exp
 		totalInc += inc
 		totalDeductions += deductions
+		totalDays += days
 
-		rep.Months = append(rep.Months, rowMetrics(period, exp, inc, deductions,
-			get("assets", period), get("liabilities", period), get("cash", period), days, opts))
+		row := rowMetrics(p.Label, exp, inc, deductions,
+			get("assets", p.Key), get("liabilities", p.Key), get("cash", p.Key), days,
+			opts.FireFactor, ageIn(opts, p.Year))
+		row.Name, row.Tick = p.Name, p.Tick
+		rep.Rows = append(rep.Rows, row)
 	}
 
-	// The year row uses yearly averages, and December's closing balances.
-	dec := fmt.Sprintf("%d-12", opts.Year)
-	rep.Total = rowMetrics("Year", totalExp, totalInc, totalDeductions,
-		get("assets", dec), get("liabilities", dec), get("cash", dec), daysInYear, opts)
+	// The total uses averages over all periods, and the last closing balances.
+	label := "Year"
+	if rep.Yearly {
+		label = "All years"
+	}
+	rep.Total = rowMetrics(label, totalExp, totalInc, totalDeductions,
+		get("assets", lastP.Key), get("liabilities", lastP.Key), get("cash", lastP.Key), totalDays,
+		opts.FireFactor, rep.Age)
 	return rep
+}
+
+// coveredDays is the number of days of p within txns: all of them if txns
+// is unknown, none if p has no transactions.
+func coveredDays(p metricsPeriod, txns dateSpan) float64 {
+	start, end := p.Start, p.End
+	if !txns.Start.IsZero() {
+		start, end = later(start, txns.Start), earlier(end, txns.End)
+	}
+	return max(math.Round(end.Sub(start).Hours()/24), 0)
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func earlier(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+// ageIn returns the age in year, given the age in opts.AgeYear; 0 means no
+// age (AAW/PAW are skipped).
+func ageIn(opts metricsOptions, year int) int {
+	if opts.Age <= 0 {
+		return 0
+	}
+	return max(opts.Age-(cmp.Or(opts.AgeYear, year)-year), 0)
 }
 
 // rowMetrics computes one row from a period's flows (exp, inc, deductions,
 // over days) and its closing balances (assets, liabilities, cash).
-func rowMetrics(period string, exp, inc, deductions, assets, liabilities, cash, days float64,
-	opts metricsOptions,
-) monthMetrics {
-	row := monthMetrics{
-		Period:   period,
-		DailyExp: exp / days,
-		DailyInc: inc / days,
-		NetWorth: assets + liabilities,
+func rowMetrics(label string, exp, inc, deductions, assets, liabilities, cash, days float64,
+	fireFactor, age int,
+) periodMetrics {
+	row := periodMetrics{Label: label, NetWorth: assets + liabilities}
+	if days > 0 { // else there are no transactions in the period
+		row.DailyExp, row.DailyInc = exp/days, inc/days
 	}
 	if takeHome := inc - deductions; takeHome != 0 {
 		row.Savings = (takeHome - exp) / takeHome * 100
@@ -274,15 +429,37 @@ func rowMetrics(period string, exp, inc, deductions, assets, liabilities, cash, 
 	if row.DailyExp > 0 {
 		row.ShortRun = cash / row.DailyExp
 		row.LongRun = assets / row.DailyExp
-		row.Fire = row.DailyExp * 365 * float64(opts.FireFactor)
+		row.Fire = row.DailyExp * 365 * float64(fireFactor)
 		row.HasRunways = true
 	}
-	if opts.Age > 0 {
+	if age > 0 {
 		annualInc := row.DailyInc * 365
-		row.AAW = annualInc * float64(opts.Age) / 10 / 2
-		row.PAW = annualInc * float64(opts.Age) / 10 * 2
+		row.AAW = annualInc * float64(age) / 10 / 2
+		row.PAW = annualInc * float64(age) / 10 * 2
 	}
 	return row
+}
+
+// parseTxnSpan reads the transactions' dates from `hledger stats` output
+// ("Txns span : 2025-01-01 to 2027-01-01 (730 days)", the end being the day
+// after the last transaction). It returns a zero span if there are none.
+func parseTxnSpan(stats string) dateSpan {
+	for line := range strings.Lines(stats) {
+		name, value, ok := strings.Cut(line, ":")
+		if !ok || strings.TrimSpace(name) != "Txns span" {
+			continue
+		}
+		fields := strings.Fields(value) // "2025-01-01", "to", "2027-01-01", ...
+		if len(fields) < 3 {
+			break
+		}
+		start, err1 := time.Parse(time.DateOnly, fields[0])
+		end, err2 := time.Parse(time.DateOnly, fields[2])
+		if err1 == nil && err2 == nil && end.After(start) {
+			return dateSpan{start, end}
+		}
+	}
+	return dateSpan{}
 }
 
 // chooseCommodity picks the commodity the report is expressed in: the
@@ -316,7 +493,7 @@ func chooseCommodity(currency string, results map[string]tidyAmounts) (string, [
 
 // parseTidyCSV parses `hledger balance -O csv --layout=tidy` output, whose
 // columns are account, period, start_date, end_date, commodity, value.
-// Amounts are summed per month and commodity.
+// Amounts are summed per period (keyed by its start date) and commodity.
 func parseTidyCSV(data string) (tidyAmounts, error) {
 	result := tidyAmounts{}
 	data = strings.TrimSpace(data)
@@ -343,14 +520,14 @@ func parseTidyCSV(data string) (tidyAmounts, error) {
 	}
 
 	for _, row := range records[1:] {
-		if len(row) <= max(startIdx, commIdx, valueIdx) || len(row[startIdx]) < 7 {
+		if len(row) <= max(startIdx, commIdx, valueIdx) || row[startIdx] == "" {
 			continue
 		}
 		v, err := parseTidyValue(row[valueIdx])
 		if err != nil {
 			return nil, err
 		}
-		period := row[startIdx][:7]
+		period := row[startIdx]
 		if result[period] == nil {
 			result[period] = map[string]float64{}
 		}
@@ -403,11 +580,6 @@ func exitStderr(err error) string {
 		return ": " + strings.TrimSpace(string(exitErr.Stderr))
 	}
 	return ""
-}
-
-// daysInMonth returns the number of days in the given month of the given year.
-func daysInMonth(year int, month time.Month) int {
-	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }
 
 // ── Formatting ─────────────────────────────────────────────────────────────────
@@ -466,10 +638,23 @@ func renderMetricsText(w io.Writer, rep metricsReport) error {
 	money := func(v float64) string { return formatMoney(v, rep.Commodity, 2) }
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Financial Metrics: %d\n\n", rep.Year)
+	fmt.Fprintf(&b, "Financial Metrics: %s\n\n", rep.Span)
 
-	header := fmt.Sprintf("%-10s %13s %13s %14s %9s %10s %10s %14s",
-		"Month", "Daily Exp", "Daily Inc", "Net Worth", "Savings%", "Short Run", "Long Run", "FIRE#")
+	header := fmt.Sprintf(
+		"%-10s %13s %13s %14s %9s %10s %10s %14s",
+		cases(
+			rep.Yearly,
+			"Year",
+			"Month",
+		),
+		"Daily Exp",
+		"Daily Inc",
+		"Net Worth",
+		"Savings%",
+		"Short Run",
+		"Long Run",
+		"FIRE#",
+	)
 	widths := []int{10, 13, 13, 14, 9, 10, 10, 14}
 	if rep.Age > 0 {
 		header += fmt.Sprintf(" %14s %14s", "Min AAW", "Min PAW")
@@ -481,7 +666,7 @@ func renderMetricsText(w io.Writer, rep metricsReport) error {
 	}
 	sep := strings.Join(seps, " ")
 
-	row := func(label string, m monthMetrics) {
+	row := func(label string, m periodMetrics) {
 		fmt.Fprintf(&b, "%-10s %13s %13s %14s %9s %10s %10s %14s",
 			label, money(m.DailyExp), money(m.DailyInc), money(m.NetWorth),
 			dash(m.HasSavings, formatPercent(m.Savings)),
@@ -495,11 +680,11 @@ func renderMetricsText(w io.Writer, rep metricsReport) error {
 	}
 
 	b.WriteString(header + "\n" + sep + "\n")
-	for _, m := range rep.Months {
-		row(m.Period, m)
+	for _, m := range rep.Rows {
+		row(m.Label, m)
 	}
 	b.WriteString(sep + "\n")
-	row("Year Avg", rep.Total)
+	row(cases(rep.Yearly, "All Avg", "Year Avg"), rep.Total)
 
 	b.WriteString("\nNotes:\n")
 	for _, n := range metricsNotes(rep) {
@@ -511,9 +696,18 @@ func renderMetricsText(w io.Writer, rep metricsReport) error {
 
 type metricsNote struct{ Term, Text string }
 
+// cases returns yearly for a report with one row per year, else monthly.
+func cases(isYearly bool, yearly, monthly string) string {
+	if isYearly {
+		return yearly
+	}
+	return monthly
+}
+
 func metricsNotes(rep metricsReport) []metricsNote {
 	notes := []metricsNote{
-		{"Daily Exp/Inc", "average for the month/year, excl. pay deductions, windfalls and capital gains"},
+		{"Daily Exp/Inc", "average for the " + cases(rep.Yearly, "year/all years", "month/year") +
+			", excl. pay deductions, windfalls and capital gains"},
 		{"Net Worth", "assets minus liabilities at end of period"},
 		{"Savings%", "(take-home income - expenses) / take-home income"},
 		{"Short Runway", "liquid cash / daily expense"},
@@ -521,8 +715,16 @@ func metricsNotes(rep metricsReport) []metricsNote {
 		{"FIRE#", fmt.Sprintf("%dx annual expenses (Financial Independence, Retire Early)", rep.FireFactor)},
 	}
 	if rep.Age > 0 {
-		notes = append(notes, metricsNote{"AAW/PAW", fmt.Sprintf(
-			"target net worth benchmarks (Average/Prodigious Accumulator of Wealth) at age %d", rep.Age)})
+		at := fmt.Sprintf("at age %d", rep.Age)
+		if rep.Yearly {
+			at = fmt.Sprintf("at your age each year (%d in %s)", rep.Age, rep.Rows[len(rep.Rows)-1].Label)
+		}
+		notes = append(notes, metricsNote{"AAW/PAW",
+			"target net worth benchmarks (Average/Prodigious Accumulator of Wealth) " + at})
+	}
+	if rep.DataSpan != "" {
+		notes = append(notes, metricsNote{"Data", "transactions run from " + rep.DataSpan +
+			"; daily figures count only those days"})
 	}
 	flows := "spending and income at cost"
 	if rep.Converted {
