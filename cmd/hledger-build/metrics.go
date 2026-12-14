@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ratoru/hledger-build/internal/config"
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 )
@@ -28,8 +29,12 @@ func newMetricsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "metrics",
 		Short: "Compute monthly personal finance metrics for a single year",
+		Long: `Compute monthly personal finance metrics for a single year.
+
+Options not given on the command line come from [reports.metrics] in
+hledger-build.toml, so the output matches the {year}-metrics.html report.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMetrics(cmd.Context(), opts, os.Stdout)
+			return runMetrics(cmd.Context(), opts, cmd.Flags().Changed, os.Stdout)
 		},
 		SilenceUsage: true,
 	}
@@ -37,15 +42,16 @@ func newMetricsCmd() *cobra.Command {
 	f.StringVarP(&opts.File, "file", "f", "", "journal file (default: the main journal)")
 	f.IntVar(&opts.Year, "year", 0, "year (required)")
 	f.StringVar(&opts.Format, "format", "text", "output format: text or html")
-	f.IntVar(&opts.FireFactor, "fire-factor", 25, "FIRE multiplier")
-	f.StringSliceVar(&opts.ExcludeExpenses, "exclude-expenses", []string{"expenses:taxes"},
-		"expense account queries to exclude from daily avg (comma-separated)")
-	f.StringSliceVar(&opts.ExcludeRevenue, "exclude-revenue", []string{"revenue:gift", "type:G"},
-		"revenue account queries to exclude from daily avg (comma-separated)")
-	f.StringVar(&opts.CashAssets, "cash-assets", "assets:cash", "liquid cash account for short runway")
+	f.IntVar(&opts.FireFactor, "fire-factor", 0, "FIRE multiplier (default: fire_factor, 25)")
+	f.StringSliceVar(&opts.ExcludeExpenses, "exclude-expenses", nil,
+		"expense account queries to exclude from daily avg, comma-separated (default: accounts.exclude_expenses, expenses:taxes)")
+	f.StringSliceVar(&opts.ExcludeRevenue, "exclude-revenue", nil,
+		"revenue account queries to exclude from daily avg, comma-separated (default: accounts.exclude_revenue, revenue:gift,type:G)")
+	f.StringVar(&opts.CashAssets, "cash-assets", "",
+		"liquid cash account for short runway (default: accounts.cash_assets, assets:cash)")
 	f.StringVar(&opts.Currency, "currency", "",
-		"commodity to express everything in (empty = the main commodity, with spending and income at cost)")
-	f.IntVar(&opts.Age, "age", 0, "age for AAW/PAW thresholds (0 = skip)")
+		"commodity to express everything in (default: currency; if unset, the main commodity, with spending and income at cost)")
+	f.IntVar(&opts.Age, "age", 0, "age for AAW/PAW thresholds (default: age; 0 = skip)")
 	_ = cmd.MarkFlagRequired("year")
 	return cmd
 }
@@ -95,11 +101,12 @@ type metricsReport struct {
 // tidyAmounts maps "YYYY-MM" → commodity → amount.
 type tidyAmounts map[string]map[string]float64
 
-func runMetrics(ctx context.Context, opts metricsOptions, w io.Writer) error {
+func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag string) bool, w io.Writer) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
+	opts = withMetricsConfig(opts, cfg.Reports.Metrics, changed)
 	if opts.File == "" {
 		opts.File = cfg.MainJournal
 	}
@@ -173,6 +180,31 @@ func runMetrics(ctx context.Context, opts metricsOptions, w io.Writer) error {
 		return renderMetricsHTML(w, rep)
 	}
 	return renderMetricsText(w, rep)
+}
+
+// withMetricsConfig fills every option whose flag was not given from
+// [reports.metrics], so running the command by hand gives the same figures as
+// the {year}-metrics.html report the build makes.
+func withMetricsConfig(opts metricsOptions, mc config.MetricsReport, changed func(flag string) bool) metricsOptions {
+	if !changed("fire-factor") {
+		opts.FireFactor = mc.FireFactor
+	}
+	if !changed("exclude-expenses") {
+		opts.ExcludeExpenses = mc.Accounts.ExcludeExpenses
+	}
+	if !changed("exclude-revenue") {
+		opts.ExcludeRevenue = mc.Accounts.ExcludeRevenue
+	}
+	if !changed("cash-assets") {
+		opts.CashAssets = mc.Accounts.CashAssets
+	}
+	if !changed("currency") {
+		opts.Currency = mc.Currency
+	}
+	if !changed("age") {
+		opts.Age = mc.Age
+	}
+	return opts
 }
 
 // computeMetrics derives the monthly and yearly figures. get returns the raw
@@ -487,7 +519,7 @@ func metricsNotes(rep metricsReport) []metricsNote {
 		flows + "; net worth and runways at market value at the end of each period"})
 	if len(rep.Ignored) > 0 {
 		notes = append(notes, metricsNote{"Commodities", fmt.Sprintf(
-			"figures are in %s; amounts in %s are left out (set [reports.metrics] currency to convert them)",
+			"figures are in %s; amounts in %s are left out (set [reports.metrics] currency, or pass --currency, to convert them)",
 			rep.Commodity, strings.Join(rep.Ignored, ", "))})
 	}
 	return notes

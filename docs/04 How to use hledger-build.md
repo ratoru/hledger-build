@@ -387,7 +387,9 @@ to express everything in that commodity, with spending and income valued on the
 day they happened. The report uses one commodity; it says if it left any
 others out.
 
-`hledger-build metrics --year 2026` prints the same report in the terminal.
+`hledger-build metrics --year 2026` prints the same report in the terminal,
+with the same `[reports.metrics]` settings. Flags such as `--currency` or
+`--fire-factor` override them for one run.
 
 ## `hledger-build.toml` reference
 

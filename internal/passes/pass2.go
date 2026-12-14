@@ -79,6 +79,9 @@ func GeneratePass2Steps(ctx context.Context, cfg *config.Config) ([]runner.Step,
 		if cfg.Reports.Metrics.Enabled && cfg.SelfBinary != "" {
 			mc := cfg.Reports.Metrics
 			metricsOutput := reports + "/" + yearStr + "-metrics.html"
+			// Every setting is passed explicitly: the metrics command would read
+			// them from the config itself, but not when --config names a file
+			// it cannot find on its own.
 			steps = append(steps, runner.Step{
 				ID:      metricsOutput,
 				Output:  metricsOutput,

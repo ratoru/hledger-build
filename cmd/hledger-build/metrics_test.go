@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ratoru/hledger-build/internal/config"
 )
 
 // ── Parsing hledger's tidy CSV ────────────────────────────────────────────────
@@ -350,5 +353,64 @@ func TestBarPath(t *testing.T) {
 	}
 	if flat := barPath(10, 20, 100, 100); flat != "" {
 		t.Errorf("zero-height bar = %q, want empty", flat)
+	}
+}
+
+// ── Options from the config ───────────────────────────────────────────────────
+
+// TestWithMetricsConfig verifies that options not given as flags come from
+// [reports.metrics], so the command matches the built metrics report, and that
+// flags still win.
+func TestWithMetricsConfig(t *testing.T) {
+	mc := config.MetricsReport{
+		FireFactor: 30,
+		Age:        40,
+		Currency:   "USD",
+		Accounts: config.MetricsAccounts{
+			ExcludeExpenses: []string{"expenses:tax"},
+			ExcludeRevenue:  []string{"revenue:gifts"},
+			CashAssets:      "assets:bank",
+		},
+	}
+
+	none := func(string) bool { return false }
+	got := withMetricsConfig(metricsOptions{Year: 2026}, mc, none)
+	want := metricsOptions{
+		Year: 2026, FireFactor: 30, Age: 40, Currency: "USD",
+		ExcludeExpenses: []string{"expenses:tax"},
+		ExcludeRevenue:  []string{"revenue:gifts"},
+		CashAssets:      "assets:bank",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("no flags: got %+v, want %+v", got, want)
+	}
+
+	flags := metricsOptions{
+		Year: 2026, FireFactor: 20, Age: 0, Currency: "EUR",
+		ExcludeExpenses: []string{}, ExcludeRevenue: []string{"type:G"}, CashAssets: "assets:cash",
+	}
+	all := func(string) bool { return true }
+	if got := withMetricsConfig(flags, mc, all); !reflect.DeepEqual(got, flags) {
+		t.Errorf("all flags: got %+v, want %+v", got, flags)
+	}
+}
+
+// TestMetricsConfigDefaults verifies that with no config file the command
+// uses the documented defaults.
+func TestMetricsConfigDefaults(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfg, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := withMetricsConfig(metricsOptions{}, cfg.Reports.Metrics, func(string) bool { return false })
+	want := metricsOptions{
+		FireFactor:      25,
+		ExcludeExpenses: []string{"expenses:taxes"},
+		ExcludeRevenue:  []string{"revenue:gift", "type:G"},
+		CashAssets:      "assets:cash",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
