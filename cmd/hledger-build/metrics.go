@@ -19,9 +19,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ratoru/hledger-build/internal/config"
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
+
+	"github.com/ratoru/hledger-build/internal/config"
 )
 
 func newMetricsCmd() *cobra.Command {
@@ -43,14 +44,26 @@ hledger-build.toml, so the output matches the {year}-metrics.html report.`,
 	f.IntVar(&opts.Year, "year", 0, "year (required)")
 	f.StringVar(&opts.Format, "format", "text", "output format: text or html")
 	f.IntVar(&opts.FireFactor, "fire-factor", 0, "FIRE multiplier (default: fire_factor, 25)")
-	f.StringSliceVar(&opts.ExcludeExpenses, "exclude-expenses", nil,
-		"expense account queries to exclude from daily avg, comma-separated (default: accounts.exclude_expenses, expenses:taxes)")
-	f.StringSliceVar(&opts.ExcludeRevenue, "exclude-revenue", nil,
-		"revenue account queries to exclude from daily avg, comma-separated (default: accounts.exclude_revenue, revenue:gift,type:G)")
+	f.StringSliceVar(
+		&opts.ExcludeExpenses,
+		"exclude-expenses",
+		nil,
+		"expense account queries to exclude from daily avg, comma-separated (default: accounts.exclude_expenses, expenses:taxes)",
+	)
+	f.StringSliceVar(
+		&opts.ExcludeRevenue,
+		"exclude-revenue",
+		nil,
+		"revenue account queries to exclude from daily avg, comma-separated (default: accounts.exclude_revenue, revenue:gift,type:G)",
+	)
 	f.StringVar(&opts.CashAssets, "cash-assets", "",
 		"liquid cash account for short runway (default: accounts.cash_assets, assets:cash)")
-	f.StringVar(&opts.Currency, "currency", "",
-		"commodity to express everything in (default: currency; if unset, the main commodity, with spending and income at cost)")
+	f.StringVar(
+		&opts.Currency,
+		"currency",
+		"",
+		"commodity to express everything in (default: currency; if unset, the main commodity, with spending and income at cost)",
+	)
 	f.IntVar(&opts.Age, "age", 0, "age for AAW/PAW thresholds (default: age; 0 = skip)")
 	_ = cmd.MarkFlagRequired("year")
 	return cmd
@@ -518,9 +531,14 @@ func metricsNotes(rep metricsReport) []metricsNote {
 	notes = append(notes, metricsNote{"Valuation",
 		flows + "; net worth and runways at market value at the end of each period"})
 	if len(rep.Ignored) > 0 {
-		notes = append(notes, metricsNote{"Commodities", fmt.Sprintf(
-			"figures are in %s; amounts in %s are left out (set [reports.metrics] currency, or pass --currency, to convert them)",
-			rep.Commodity, strings.Join(rep.Ignored, ", "))})
+		notes = append(notes, metricsNote{
+			"Commodities",
+			fmt.Sprintf(
+				"figures are in %s; amounts in %s are left out (set [reports.metrics] currency, or pass --currency, to convert them)",
+				rep.Commodity,
+				strings.Join(rep.Ignored, ", "),
+			),
+		})
 	}
 	return notes
 }
