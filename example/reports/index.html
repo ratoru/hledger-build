@@ -11,16 +11,11 @@
   --muted: #898781; --border: rgba(11,11,11,0.10); --hover: rgba(11,11,11,0.04);
 }
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
+  :root {
     color-scheme: dark;
     --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
     --muted: #898781; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.05);
   }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
-  --muted: #898781; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.05);
 }
 * { box-sizing: border-box; }
 body {
@@ -61,7 +56,7 @@ li a:hover, li a:focus-visible { background: var(--hover); }
     <li><a href="2026.html"><span>Dashboard</span><span class="note">income, spending, balances</span></a></li>
     <li><a href="2026-metrics.html"><span>Metrics</span><span class="note">savings rate, net worth, runway</span></a></li>
     <li><a href="2026-all.journal"><span>Transactions</span><span class="note">journal</span></a></li>
-    <li><a href="2026-unknown.journal"><span>Uncategorized</span><span class="note">journal</span></a></li>
+    <li><a href="2026-unknown.journal"><span>Uncategorized</span><span class="note">3 transactions</span></a></li>
   </ul>
 </section>
 <section class="card">
@@ -70,7 +65,7 @@ li a:hover, li a:focus-visible { background: var(--hover); }
     <li><a href="2025.html"><span>Dashboard</span><span class="note">income, spending, balances</span></a></li>
     <li><a href="2025-metrics.html"><span>Metrics</span><span class="note">savings rate, net worth, runway</span></a></li>
     <li><a href="2025-all.journal"><span>Transactions</span><span class="note">journal</span></a></li>
-    <li><a href="2025-unknown.journal"><span>Uncategorized</span><span class="note">journal</span></a></li>
+    <li><a href="2025-unknown.journal"><span>Uncategorized</span><span class="note">2 transactions</span></a></li>
   </ul>
 </section>
 </main>

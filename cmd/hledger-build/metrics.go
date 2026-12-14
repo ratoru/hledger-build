@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -48,7 +49,7 @@ hledger-build.toml, so the output matches the reports.`,
 	f.IntVar(&opts.Year, "year", 0, "show the months of this year (default: one row per year)")
 	f.StringVar(&opts.Years, "years", "",
 		"with one row per year, the years to show: FIRST-LAST or YEAR (default: the project's years)")
-	f.StringVar(&opts.Format, "format", "text", "output format: text or html")
+	f.StringVar(&opts.Format, "format", "text", "output format: text, html or json")
 	f.IntVar(&opts.FireFactor, "fire-factor", 0, "FIRE multiplier (default: fire_factor, 25)")
 	f.StringSliceVar(
 		&opts.ExcludeExpenses,
@@ -63,7 +64,7 @@ hledger-build.toml, so the output matches the reports.`,
 		"revenue account queries to exclude from daily avg, comma-separated (default: accounts.exclude_revenue, revenue:gift,type:G)",
 	)
 	f.StringVar(&opts.CashAssets, "cash-assets", "",
-		"liquid cash account for short runway (default: accounts.cash_assets, assets:cash)")
+		"liquid cash account for cash runway (default: accounts.cash_assets, assets:cash)")
 	f.StringVar(
 		&opts.Currency,
 		"currency",
@@ -71,7 +72,16 @@ hledger-build.toml, so the output matches the reports.`,
 		"commodity to express everything in (default: currency; if unset, the main commodity, with spending and income at cost)",
 	)
 	f.IntVar(&opts.Age, "age", 0,
-		"your age in the current year, for AAW/PAW thresholds (default: age; 0 = skip)")
+		"your age in the current year, for the wealth ratio (default: age; 0 = skip)")
+	// For the build: the HTML pages link to each other, and these say which
+	// pages exist. Passed explicitly, like every other setting, so that a
+	// change rebuilds the pages.
+	f.StringVar(&opts.LinkYears, "link-years", "",
+		"HTML: the years with reports, FIRST-LAST, to link to (default: the project's years)")
+	f.BoolVar(&opts.LinkDashboard, "link-dashboard", false,
+		"HTML: link each year's dashboard, {year}.html (default: reports.year.enabled)")
+	_ = f.MarkHidden("link-years")
+	_ = f.MarkHidden("link-dashboard")
 	return cmd
 }
 
@@ -87,6 +97,8 @@ type metricsOptions struct {
 	Currency        string
 	Age             int // in AgeYear
 	AgeYear         int // the project's current year; earlier years use a younger age
+	LinkYears       string
+	LinkDashboard   bool
 }
 
 // periodMetrics holds one row of the metrics report: a month or a year, or
@@ -95,19 +107,26 @@ type periodMetrics struct {
 	Label    string // "2026-01", "2026", or the total's label
 	Name     string // "Jan 2026" or "2026" (rows only)
 	Tick     string // chart axis label: "Jan" or "2026" (rows only)
+	Year     int    // the year the row falls in (rows only)
 	DailyExp float64
 	DailyInc float64
 	NetWorth float64
+	Change   float64 // in net worth over the period
 
 	Savings    float64 // percent
 	HasSavings bool    // false when take-home income is zero
 
-	ShortRun   float64 // days
-	LongRun    float64 // days
-	Fire       float64
-	HasRunways bool // false when there was no spending
+	ShortRun    float64 // days
+	LongRun     float64 // days
+	Fire        float64
+	HasSpending bool // false when there was no spending: none of the three above
 
-	AAW, PAW float64 // only meaningful when Age > 0
+	Uncategorized    float64 // percent of expense amounts, charges and refunds alike, in unknown accounts
+	HasUncategorized bool    // false when nothing went through expense accounts
+
+	Expected    float64 // expected net worth: age × annual income ÷ 10; AAW from half of it, PAW from twice it
+	WealthRatio float64 // net worth ÷ Expected
+	HasWealth   bool    // false without an age or an income
 }
 
 // metricsPeriod is one row's time span, as hledger reports it.
@@ -143,11 +162,14 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 		return err
 	}
 	opts = withMetricsConfig(opts, cfg.Reports.Metrics, changed)
+	if !changed("link-dashboard") {
+		opts.LinkDashboard = cfg.Reports.Year.Enabled
+	}
 	if opts.File == "" {
 		opts.File = cfg.MainJournal
 	}
-	if opts.Format != "text" && opts.Format != "html" {
-		return fmt.Errorf("unknown format %q: must be text or html", opts.Format)
+	if !slices.Contains([]string{"text", "html", "json"}, opts.Format) {
+		return fmt.Errorf("unknown format %q: must be text, html or json", opts.Format)
 	}
 
 	yearly := opts.Year == 0
@@ -175,10 +197,13 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 	baseArgs := []string{
 		"-n", "-f", opts.File,
 		"balance", interval,
-		"-b", fmt.Sprintf("%d-01-01", first),
 		"-e", fmt.Sprintf("%d-01-01", last+1),
 		"-O", "csv", "--layout=tidy", "-N", "--depth", "1",
 	}
+	// Balances start a period early: the one before the first is the opening
+	// net worth, which the first period's change is measured from.
+	flowBegin := []string{"-b", fmt.Sprintf("%d-01-01", first)}
+	stockBegin := []string{"-b", openingStart(yearly, first).Format(time.DateOnly)}
 	// Collapse everything into one commodity. Spending and income count at
 	// what they cost (or, with a currency, valued on the day they happened);
 	// balances count at market value at each month end, so investments are
@@ -188,19 +213,31 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 	if opts.Currency != "" {
 		flowValue, stockValue = "--value=then,"+opts.Currency, "--value=end,"+opts.Currency
 	}
-	stockArgs := []string{stockValue, "--infer-market-prices"}
+	flowArgs := slices.Concat(flowBegin, []string{flowValue})
+	stockArgs := slices.Concat(stockBegin, []string{"--historical", stockValue, "--infer-market-prices"})
 
 	queries := map[string][]string{
-		"expenses":    slices.Concat([]string{"type:X", flowValue}, negate(opts.ExcludeExpenses)),
-		"revenue":     slices.Concat([]string{"type:R", flowValue}, negate(opts.ExcludeRevenue)),
-		"assets":      slices.Concat([]string{"type:A", "--historical"}, stockArgs),
-		"liabilities": slices.Concat([]string{"type:L", "--historical"}, stockArgs),
-		"cash":        slices.Concat([]string{opts.CashAssets, "--historical"}, stockArgs),
+		"expenses":    slices.Concat([]string{"type:X"}, flowArgs, negate(opts.ExcludeExpenses)),
+		"revenue":     slices.Concat([]string{"type:R"}, flowArgs, negate(opts.ExcludeRevenue)),
+		"assets":      slices.Concat([]string{"type:A"}, stockArgs),
+		"liabilities": slices.Concat([]string{"type:L"}, stockArgs),
+		"cash":        slices.Concat([]string{opts.CashAssets}, stockArgs),
+		// Spending not yet categorized. Its share counts charges and refunds
+		// alike, so that a refund can't cancel out a charge (or, refunding
+		// an earlier period's charge, make the share negative): the charges
+		// alone, with the net amounts, give both.
+		"unknown": slices.Concat([]string{"type:X", "acct:unknown"}, flowArgs, negate(opts.ExcludeExpenses)),
+		"unknown_charges": slices.Concat(
+			[]string{"type:X", "acct:unknown", "amt:>0"},
+			flowArgs,
+			negate(opts.ExcludeExpenses),
+		),
+		"expense_charges": slices.Concat([]string{"type:X", "amt:>0"}, flowArgs, negate(opts.ExcludeExpenses)),
 	}
 	// Pay deductions (eg income taxes): excluded from spending, but subtracted
 	// from gross income to get take-home income.
 	if excl := nonEmpty(opts.ExcludeExpenses); len(excl) > 0 {
-		queries["deductions"] = slices.Concat([]string{"type:X", flowValue}, excl)
+		queries["deductions"] = slices.Concat([]string{"type:X"}, flowArgs, excl)
 	}
 
 	results := make(map[string]tidyAmounts, len(queries))
@@ -243,10 +280,29 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 	rep.Ignored = ignored
 	rep.Converted = opts.Currency != ""
 
-	if opts.Format == "html" {
-		return renderMetricsHTML(w, rep)
+	switch opts.Format {
+	case "html":
+		links, err := metricsLinksFor(opts, cfg)
+		if err != nil {
+			return err
+		}
+		return renderMetricsHTML(w, rep, links)
+	case "json":
+		return renderMetricsJSON(w, rep)
 	}
 	return renderMetricsText(w, rep)
+}
+
+// metricsLinksFor says which other report pages the HTML page can link to.
+func metricsLinksFor(opts metricsOptions, cfg *config.Config) (metricsLinks, error) {
+	links := metricsLinks{First: cfg.FirstYear, Last: cfg.CurrentYear, Dashboard: opts.LinkDashboard}
+	if opts.LinkYears != "" {
+		var err error
+		if links.First, links.Last, err = parseYears(opts.LinkYears); err != nil {
+			return links, fmt.Errorf("--link-years: %w", err)
+		}
+	}
+	return links, nil
 }
 
 // withMetricsConfig fills every option whose flag was not given from
@@ -272,6 +328,15 @@ func withMetricsConfig(opts metricsOptions, mc config.MetricsReport, changed fun
 		opts.Age = mc.Age
 	}
 	return opts
+}
+
+// openingStart is the start of the period before the report's first: its
+// closing balances are the report's opening ones.
+func openingStart(yearly bool, first int) time.Time {
+	if yearly {
+		return time.Date(first-1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return time.Date(first-1, time.December, 1, 0, 0, 0, 0, time.UTC)
 }
 
 // parseYears parses --years: "2022-2026", or "2026" for a single year.
@@ -350,22 +415,27 @@ func computeMetrics(opts metricsOptions, commodity string, periods []metricsPeri
 			txns.End.AddDate(0, 0, -1).Format(time.DateOnly)
 	}
 
-	var totalExp, totalInc, totalDeductions, totalDays float64
+	stock := func(key string) periodAmounts {
+		return periodAmounts{assets: get("assets", key), liabilities: get("liabilities", key), cash: get("cash", key)}
+	}
+	opening := stock(openingStart(rep.Yearly, firstP.Year).Format(time.DateOnly)).netWorth()
+
+	var total periodAmounts
+	prev := opening
 	for _, p := range periods {
-		days := coveredDays(p, txns)
-		exp := get("expenses", p.Key)
-		inc := -get("revenue", p.Key) // revenue is negative in hledger
-		deductions := get("deductions", p.Key)
+		a := stock(p.Key)
+		a.exp = get("expenses", p.Key)
+		a.inc = -get("revenue", p.Key) // revenue is negative in hledger
+		a.deductions = get("deductions", p.Key)
+		a.unknown = get("unknown", p.Key)
+		a.unknownCharges = get("unknown_charges", p.Key)
+		a.expCharges = get("expense_charges", p.Key)
+		a.days = coveredDays(p, txns)
+		total = total.plusFlows(a)
 
-		totalExp += exp
-		totalInc += inc
-		totalDeductions += deductions
-		totalDays += days
-
-		row := rowMetrics(p.Label, exp, inc, deductions,
-			get("assets", p.Key), get("liabilities", p.Key), get("cash", p.Key), days,
-			opts.FireFactor, ageIn(opts, p.Year))
-		row.Name, row.Tick = p.Name, p.Tick
+		row := rowMetrics(p.Label, a, opts.FireFactor, ageIn(opts, p.Year))
+		row.Name, row.Tick, row.Year = p.Name, p.Tick, p.Year
+		row.Change, prev = row.NetWorth-prev, row.NetWorth
 		rep.Rows = append(rep.Rows, row)
 	}
 
@@ -374,11 +444,35 @@ func computeMetrics(opts metricsOptions, commodity string, periods []metricsPeri
 	if rep.Yearly {
 		label = "All years"
 	}
-	rep.Total = rowMetrics(label, totalExp, totalInc, totalDeductions,
-		get("assets", lastP.Key), get("liabilities", lastP.Key), get("cash", lastP.Key), totalDays,
-		opts.FireFactor, rep.Age)
+	last := stock(lastP.Key)
+	total.assets, total.liabilities, total.cash = last.assets, last.liabilities, last.cash
+	rep.Total = rowMetrics(label, total, opts.FireFactor, rep.Age)
+	rep.Total.Change = rep.Total.NetWorth - opening
 	return rep
 }
+
+// periodAmounts are a period's raw figures: its flows, the days they cover,
+// and its closing balances.
+type periodAmounts struct {
+	exp, inc, deductions, unknown float64
+	expCharges, unknownCharges    float64 // exp and unknown without refunds
+	days                          float64
+	assets, liabilities, cash     float64
+}
+
+// plusFlows returns a with b's flows and days added.
+func (a periodAmounts) plusFlows(b periodAmounts) periodAmounts {
+	a.exp += b.exp
+	a.inc += b.inc
+	a.deductions += b.deductions
+	a.unknown += b.unknown
+	a.expCharges += b.expCharges
+	a.unknownCharges += b.unknownCharges
+	a.days += b.days
+	return a
+}
+
+func (a periodAmounts) netWorth() float64 { return a.assets + a.liabilities }
 
 // coveredDays is the number of days of p within txns: all of them if txns
 // is unknown, none if p has no transactions.
@@ -405,7 +499,7 @@ func earlier(a, b time.Time) time.Time {
 }
 
 // ageIn returns the age in year, given the age in opts.AgeYear; 0 means no
-// age (AAW/PAW are skipped).
+// age (no wealth ratio).
 func ageIn(opts metricsOptions, year int) int {
 	if opts.Age <= 0 {
 		return 0
@@ -413,29 +507,34 @@ func ageIn(opts metricsOptions, year int) int {
 	return max(opts.Age-(cmp.Or(opts.AgeYear, year)-year), 0)
 }
 
-// rowMetrics computes one row from a period's flows (exp, inc, deductions,
-// over days) and its closing balances (assets, liabilities, cash).
-func rowMetrics(label string, exp, inc, deductions, assets, liabilities, cash, days float64,
-	fireFactor, age int,
-) periodMetrics {
-	row := periodMetrics{Label: label, NetWorth: assets + liabilities}
-	if days > 0 { // else there are no transactions in the period
-		row.DailyExp, row.DailyInc = exp/days, inc/days
+// rowMetrics computes one row from a period's amounts.
+func rowMetrics(label string, a periodAmounts, fireFactor, age int) periodMetrics {
+	row := periodMetrics{Label: label, NetWorth: a.netWorth()}
+	if a.days > 0 { // else there are no transactions in the period
+		row.DailyExp, row.DailyInc = a.exp/a.days, a.inc/a.days
 	}
-	if takeHome := inc - deductions; takeHome != 0 {
-		row.Savings = (takeHome - exp) / takeHome * 100
+	if takeHome := a.inc - a.deductions; takeHome != 0 {
+		row.Savings = (takeHome - a.exp) / takeHome * 100
 		row.HasSavings = true
 	}
 	if row.DailyExp > 0 {
-		row.ShortRun = cash / row.DailyExp
-		row.LongRun = assets / row.DailyExp
+		row.ShortRun = a.cash / row.DailyExp
+		row.LongRun = a.assets / row.DailyExp
 		row.Fire = row.DailyExp * 365 * float64(fireFactor)
-		row.HasRunways = true
+		row.HasSpending = true
 	}
-	if age > 0 {
-		annualInc := row.DailyInc * 365
-		row.AAW = annualInc * float64(age) / 10 / 2
-		row.PAW = annualInc * float64(age) / 10 * 2
+	// Gross amounts: charges plus refunds (net minus charges), made positive.
+	if expGross := 2*a.expCharges - a.exp; expGross > 0 {
+		row.Uncategorized = (2*a.unknownCharges - a.unknown) / expGross * 100
+		row.HasUncategorized = true
+	}
+	// The Millionaire Next Door's benchmark: expected net worth is age times
+	// annual income over ten. Under half of it makes an under accumulator of
+	// wealth, from twice it a prodigious one (PAW).
+	if age > 0 && row.DailyInc > 0 {
+		row.Expected = row.DailyInc * 365 * float64(age) / 10
+		row.WealthRatio = row.NetWorth / row.Expected
+		row.HasWealth = true
 	}
 	return row
 }
@@ -628,73 +727,247 @@ func groupDigits(v float64, decimals int) string {
 	return b.String()
 }
 
-func formatDays(v float64) string { return groupDigits(math.Round(v), 0) + "d" }
+// formatChange renders a change in money with its sign, eg "+$1,234".
+func formatChange(v float64, commodity string, decimals int) string {
+	s := formatMoney(v, commodity, decimals)
+	if v > 0 && s != formatMoney(0, commodity, decimals) {
+		return "+" + s
+	}
+	return s
+}
+
+// formatRunway renders a number of days in the unit that reads best: days,
+// months, or years.
+func formatRunway(days float64) string {
+	unit := func(n float64, decimals int, name string) string {
+		s := groupDigits(math.Abs(n), decimals)
+		if n < 0 {
+			s = "-" + s
+		}
+		if s != "1" {
+			name += "s"
+		}
+		return s + " " + name
+	}
+	switch a := math.Abs(days); {
+	case a < 90:
+		return unit(math.Round(days), 0, "day")
+	case a < 730:
+		return unit(math.Round(days/30.44), 0, "month")
+	case a < 3652.5:
+		return unit(days/365.25, 1, "year")
+	default:
+		return unit(math.Round(days/365.25), 0, "year")
+	}
+}
 
 func formatPercent(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) + "%" }
+
+func formatRatio(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) + "×" }
+
+// ── Table columns ──────────────────────────────────────────────────────────────
+
+// The metrics' names: the same in the table, the tiles and the notes.
+const (
+	mDailySpending = "Daily spending"
+	mDailyIncome   = "Daily income"
+	mNetWorth      = "Net worth"
+	mSavingsRate   = "Savings rate"
+	mUncategorized = "Uncategorized"
+	mCashRunway    = "Cash runway"
+	mAssetRunway   = "Asset runway"
+	mFireNumber    = "FIRE number"
+	mMinAAW        = "Min AAW"
+	mMinPAW        = "Min PAW"
+	mWealthRatio   = "Wealth ratio"
+)
+
+// metricsColumn is a column of the metrics table, after the period: the same
+// in the text and HTML reports.
+type metricsColumn struct {
+	Name string
+	Cell func(m periodMetrics) string
+}
+
+func metricsColumns(rep metricsReport) []metricsColumn {
+	money := func(v float64) string { return formatMoney(v, rep.Commodity, 2) }
+	cols := []metricsColumn{
+		{mDailySpending, func(m periodMetrics) string { return money(m.DailyExp) }},
+		{mDailyIncome, func(m periodMetrics) string { return money(m.DailyInc) }},
+		{mNetWorth, func(m periodMetrics) string { return money(m.NetWorth) }},
+		{mSavingsRate, func(m periodMetrics) string { return dash(m.HasSavings, formatPercent(m.Savings)) }},
+		{mUncategorized, func(m periodMetrics) string {
+			return dash(m.HasUncategorized, formatPercent(m.Uncategorized))
+		}},
+		{mCashRunway, func(m periodMetrics) string { return dash(m.HasSpending, formatRunway(m.ShortRun)) }},
+		{mAssetRunway, func(m periodMetrics) string { return dash(m.HasSpending, formatRunway(m.LongRun)) }},
+		{mFireNumber, func(m periodMetrics) string { return dash(m.HasSpending, money(m.Fire)) }},
+	}
+	// A month's income, annualized, swings too much for the wealth benchmark:
+	// it shows per year, and in the total.
+	if rep.Yearly && rep.Age > 0 {
+		cols = append(cols,
+			metricsColumn{mMinAAW, func(m periodMetrics) string { return dash(m.HasWealth, money(m.Expected/2)) }},
+			metricsColumn{mMinPAW, func(m periodMetrics) string { return dash(m.HasWealth, money(m.Expected*2)) }},
+			metricsColumn{mWealthRatio, func(m periodMetrics) string {
+				return dash(m.HasWealth, formatRatio(m.WealthRatio))
+			}},
+		)
+	}
+	return cols
+}
+
+func periodHeader(rep metricsReport) string { return cases(rep.Yearly, "Year", "Month") }
 
 // ── Text output ────────────────────────────────────────────────────────────────
 
 func renderMetricsText(w io.Writer, rep metricsReport) error {
-	money := func(v float64) string { return formatMoney(v, rep.Commodity, 2) }
+	cols := metricsColumns(rep)
+	line := func(period string, m periodMetrics) []string {
+		cells := []string{period}
+		for _, c := range cols {
+			cells = append(cells, c.Cell(m))
+		}
+		return cells
+	}
+	header := []string{periodHeader(rep)}
+	for _, c := range cols {
+		header = append(header, c.Name)
+	}
+	body := make([][]string, 0, len(rep.Rows))
+	for _, m := range rep.Rows {
+		body = append(body, line(m.Name, m))
+	}
+	total := line(rep.Total.Label, rep.Total)
 
+	widths := make([]int, len(header))
+	for _, cells := range slices.Concat([][]string{header, total}, body) {
+		for i, c := range cells {
+			widths[i] = max(widths[i], utf8.RuneCountInString(c))
+		}
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Financial Metrics: %s\n\n", rep.Span)
-
-	header := fmt.Sprintf(
-		"%-10s %13s %13s %14s %9s %10s %10s %14s",
-		cases(
-			rep.Yearly,
-			"Year",
-			"Month",
-		),
-		"Daily Exp",
-		"Daily Inc",
-		"Net Worth",
-		"Savings%",
-		"Short Run",
-		"Long Run",
-		"FIRE#",
-	)
-	widths := []int{10, 13, 13, 14, 9, 10, 10, 14}
-	if rep.Age > 0 {
-		header += fmt.Sprintf(" %14s %14s", "Min AAW", "Min PAW")
-		widths = append(widths, 14, 14)
-	}
-	seps := make([]string, len(widths))
-	for i, n := range widths {
-		seps[i] = strings.Repeat("-", n)
-	}
-	sep := strings.Join(seps, " ")
-
-	row := func(label string, m periodMetrics) {
-		fmt.Fprintf(&b, "%-10s %13s %13s %14s %9s %10s %10s %14s",
-			label, money(m.DailyExp), money(m.DailyInc), money(m.NetWorth),
-			dash(m.HasSavings, formatPercent(m.Savings)),
-			dash(m.HasRunways, formatDays(m.ShortRun)),
-			dash(m.HasRunways, formatDays(m.LongRun)),
-			dash(m.HasRunways, money(m.Fire)))
-		if rep.Age > 0 {
-			fmt.Fprintf(&b, " %14s %14s", money(m.AAW), money(m.PAW))
+	write := func(cells []string) {
+		for i, c := range cells {
+			pad := strings.Repeat(" ", widths[i]-utf8.RuneCountInString(c))
+			if i == 0 {
+				b.WriteString(c + pad) // the period, left-aligned
+			} else {
+				b.WriteString("  " + pad + c)
+			}
 		}
 		b.WriteByte('\n')
 	}
-
-	b.WriteString(header + "\n" + sep + "\n")
-	for _, m := range rep.Rows {
-		row(m.Label, m)
+	sep := make([]string, len(widths))
+	for i, n := range widths {
+		sep[i] = strings.Repeat("-", n)
 	}
-	b.WriteString(sep + "\n")
-	row(cases(rep.Yearly, "All Avg", "Year Avg"), rep.Total)
 
+	fmt.Fprintf(&b, "Financial metrics %s\n\n", rep.Span)
+	write(header)
+	write(sep)
+	for _, cells := range body {
+		write(cells)
+	}
+	write(sep)
+	write(total)
+
+	notes := metricsNotes(rep)
+	termWidth := 0
+	for _, n := range notes {
+		termWidth = max(termWidth, utf8.RuneCountInString(n.Term))
+	}
 	b.WriteString("\nNotes:\n")
-	for _, n := range metricsNotes(rep) {
-		fmt.Fprintf(&b, "  %-14s %s\n", n.Term+":", n.Text)
+	for _, n := range notes {
+		fmt.Fprintf(&b, "  %-*s  %s\n", termWidth+1, n.Term+":", n.Text)
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
 }
 
-type metricsNote struct{ Term, Text string }
+// ── JSON output ────────────────────────────────────────────────────────────────
+
+// metricsJSON is the report for programs (and AI agents). Money is in the
+// report's commodity; null marks a figure that isn't defined, eg a savings
+// rate without income.
+type metricsJSON struct {
+	Span       string           `json:"span"`
+	Unit       string           `json:"unit"` // what a row is: "month" or "year"
+	Commodity  string           `json:"commodity"`
+	Ignored    []string         `json:"ignored_commodities,omitempty"`
+	FireFactor int              `json:"fire_factor"`
+	Age        int              `json:"age,omitempty"`
+	Rows       []metricsJSONRow `json:"rows"`
+	Total      metricsJSONRow   `json:"total"`
+	Notes      []metricsNote    `json:"notes"`
+}
+
+type metricsJSONRow struct {
+	Period           string   `json:"period"`
+	DailySpending    float64  `json:"daily_spending"`
+	DailyIncome      float64  `json:"daily_income"`
+	NetWorth         float64  `json:"net_worth"`
+	NetWorthChange   float64  `json:"net_worth_change"`
+	SavingsRate      *float64 `json:"savings_rate_pct"`
+	Uncategorized    *float64 `json:"uncategorized_pct"`
+	CashRunwayDays   *float64 `json:"cash_runway_days"`
+	AssetRunwayDays  *float64 `json:"asset_runway_days"`
+	FireNumber       *float64 `json:"fire_number"`
+	ExpectedNetWorth *float64 `json:"expected_net_worth,omitempty"`
+	MinAAW           *float64 `json:"min_aaw,omitempty"`
+	MinPAW           *float64 `json:"min_paw,omitempty"`
+	WealthRatio      *float64 `json:"wealth_ratio,omitempty"`
+}
+
+func renderMetricsJSON(w io.Writer, rep metricsReport) error {
+	opt := func(ok bool, v float64) *float64 {
+		if !ok {
+			return nil
+		}
+		v = math.Round(v*100) / 100
+		return &v
+	}
+	row := func(period string, m periodMetrics, wealth bool) metricsJSONRow {
+		return metricsJSONRow{
+			Period:           period,
+			DailySpending:    *opt(true, m.DailyExp),
+			DailyIncome:      *opt(true, m.DailyInc),
+			NetWorth:         *opt(true, m.NetWorth),
+			NetWorthChange:   *opt(true, m.Change),
+			SavingsRate:      opt(m.HasSavings, m.Savings),
+			Uncategorized:    opt(m.HasUncategorized, m.Uncategorized),
+			CashRunwayDays:   opt(m.HasSpending, m.ShortRun),
+			AssetRunwayDays:  opt(m.HasSpending, m.LongRun),
+			FireNumber:       opt(m.HasSpending, m.Fire),
+			ExpectedNetWorth: opt(wealth && m.HasWealth, m.Expected),
+			MinAAW:           opt(wealth && m.HasWealth, m.Expected/2),
+			MinPAW:           opt(wealth && m.HasWealth, m.Expected*2),
+			WealthRatio:      opt(wealth && m.HasWealth, m.WealthRatio),
+		}
+	}
+	out := metricsJSON{
+		Span:       rep.Span,
+		Unit:       cases(rep.Yearly, "year", "month"),
+		Commodity:  rep.Commodity,
+		Ignored:    rep.Ignored,
+		FireFactor: rep.FireFactor,
+		Age:        rep.Age,
+		Rows:       []metricsJSONRow{},
+		Total:      row(rep.Span, rep.Total, true),
+		Notes:      metricsNotes(rep),
+	}
+	for _, m := range rep.Rows {
+		out.Rows = append(out.Rows, row(m.Label, m, rep.Yearly))
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
+
+type metricsNote struct {
+	Term string `json:"term"`
+	Text string `json:"text"`
+}
 
 // cases returns yearly for a report with one row per year, else monthly.
 func cases(isYearly bool, yearly, monthly string) string {
@@ -704,23 +977,31 @@ func cases(isYearly bool, yearly, monthly string) string {
 	return monthly
 }
 
+// metricsNotes explains the figures. Each term is a column's name.
 func metricsNotes(rep metricsReport) []metricsNote {
+	per := cases(rep.Yearly, "year (or all years)", "month (or year)")
 	notes := []metricsNote{
-		{"Daily Exp/Inc", "average for the " + cases(rep.Yearly, "year/all years", "month/year") +
-			", excl. pay deductions, windfalls and capital gains"},
-		{"Net Worth", "assets minus liabilities at end of period"},
-		{"Savings%", "(take-home income - expenses) / take-home income"},
-		{"Short Runway", "liquid cash / daily expense"},
-		{"Long Runway", "total assets / daily expense"},
-		{"FIRE#", fmt.Sprintf("%dx annual expenses (Financial Independence, Retire Early)", rep.FireFactor)},
+		{mDailySpending, "average per day over the " + per + ", excluding pay deductions such as income taxes"},
+		{mDailyIncome, "average per day over the " + per + ", excluding windfalls and capital gains"},
+		{mNetWorth, "assets minus liabilities at the end of the period"},
+		{mSavingsRate, "(take-home income − spending) ÷ take-home income"},
+		{mUncategorized, "share of the amounts through expense accounts, charges and refunds alike, " +
+			"still in unknown accounts. They may be transfers or refunds rather than spending, " +
+			"which would skew every figure here. Uncategorized income isn't counted"},
+		{mCashRunway, "liquid cash ÷ daily spending: how long cash alone would last"},
+		{mAssetRunway, "total assets ÷ daily spending"},
+		{mFireNumber, fmt.Sprintf("%dx annual spending (Financial Independence, Retire Early)", rep.FireFactor)},
 	}
 	if rep.Age > 0 {
 		at := fmt.Sprintf("at age %d", rep.Age)
 		if rep.Yearly {
 			at = fmt.Sprintf("at your age each year (%d in %s)", rep.Age, rep.Rows[len(rep.Rows)-1].Label)
 		}
-		notes = append(notes, metricsNote{"AAW/PAW",
-			"target net worth benchmarks (Average/Prodigious Accumulator of Wealth) " + at})
+		notes = append(notes,
+			metricsNote{mMinAAW + ", " + mMinPAW, "the net worth from which you're an Average or a Prodigious " +
+				"Accumulator of Wealth (The Millionaire Next Door): half, or twice, the expected net worth, " +
+				"which is age × annual income ÷ 10, " + at},
+			metricsNote{mWealthRatio, "net worth ÷ expected net worth: from 0.5× an AAW, from 2× a PAW"})
 	}
 	if rep.DataSpan != "" {
 		notes = append(notes, metricsNote{"Data", "transactions run from " + rep.DataSpan +

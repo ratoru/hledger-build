@@ -5,7 +5,7 @@ deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/j
 
 output: reports/2023-metrics.html
 command: hledger-build
-args: metrics --file main.journal --year 2023 --format html --fire-factor 25 --exclude-expenses expenses:taxes --exclude-revenue revenue:gift,type:G --cash-assets assets:cash --currency  --age 0
+args: metrics --file main.journal --year 2023 --format html --fire-factor 25 --exclude-expenses expenses:taxes --exclude-revenue revenue:gift,type:G --cash-assets assets:cash --currency  --age 0 --link-years 2023-2024 --link-dashboard=true
 deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/journal/2023/jan.journal sources/bank1/checking/journal/2024/jan.journal sources/bank2/savings/journal/2023/jan.journal sources/bank2/savings/journal/2024/jan.journal sources/imports.journal
 
 output: reports/2023-unknown.journal
@@ -25,7 +25,7 @@ deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/j
 
 output: reports/2024-metrics.html
 command: hledger-build
-args: metrics --file main.journal --year 2024 --format html --fire-factor 25 --exclude-expenses expenses:taxes --exclude-revenue revenue:gift,type:G --cash-assets assets:cash --currency  --age 0
+args: metrics --file main.journal --year 2024 --format html --fire-factor 25 --exclude-expenses expenses:taxes --exclude-revenue revenue:gift,type:G --cash-assets assets:cash --currency  --age 0 --link-years 2023-2024 --link-dashboard=true
 deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/journal/2023/jan.journal sources/bank1/checking/journal/2024/jan.journal sources/bank2/savings/journal/2023/jan.journal sources/bank2/savings/journal/2024/jan.journal sources/imports.journal
 
 output: reports/2024-unknown.journal
@@ -40,7 +40,7 @@ deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/j
 
 output: reports/metrics.html
 command: hledger-build
-args: metrics --file main.journal --years 2023-2024 --format html --fire-factor 25 --exclude-expenses expenses:taxes --exclude-revenue revenue:gift,type:G --cash-assets assets:cash --currency  --age 0
+args: metrics --file main.journal --years 2023-2024 --format html --fire-factor 25 --exclude-expenses expenses:taxes --exclude-revenue revenue:gift,type:G --cash-assets assets:cash --currency  --age 0 --link-years 2023-2024 --link-dashboard=true
 deps: main.journal sources/_manual/2023/opening.journal sources/bank1/checking/journal/2023/jan.journal sources/bank1/checking/journal/2024/jan.journal sources/bank2/savings/journal/2023/jan.journal sources/bank2/savings/journal/2024/jan.journal sources/imports.journal
 
 output: reports/overview.html

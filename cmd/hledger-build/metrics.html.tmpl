@@ -19,7 +19,7 @@
   --hover: rgba(11,11,11,0.04);
 }
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
+  :root {
     color-scheme: dark;
     --page: #0d0d0d;
     --surface: #1a1a19;
@@ -33,12 +33,6 @@
     --hover: rgba(255,255,255,0.05);
   }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
-  --muted: #898781; --grid: #2c2c2a; --axis: #383835;
-  --border: rgba(255,255,255,0.10); --series: #3987e5; --hover: rgba(255,255,255,0.05);
-}
 * { box-sizing: border-box; }
 body {
   margin: 0; padding: 32px 16px 48px;
@@ -46,15 +40,16 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.4;
 }
-main { max-width: 960px; margin: 0 auto; }
-nav a { color: var(--ink-2); font-size: 14px; }
+main { max-width: 1040px; margin: 0 auto; }
+nav { color: var(--muted); font-size: 14px; }
+nav a, td a { color: var(--ink-2); }
 h1 { font-size: 22px; margin: 12px 0 2px; }
 .subtitle { color: var(--ink-2); margin: 0 0 20px; font-size: 14px; }
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
   padding: 20px; margin-bottom: 16px;
 }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
 .tile .label { color: var(--ink-2); font-size: 13px; }
 .tile .value { font-size: 24px; font-weight: 600; margin: 2px 0; }
@@ -67,7 +62,6 @@ svg text { font-family: inherit; }
 .gridline { stroke: var(--grid); stroke-width: 1; }
 .baseline { stroke: var(--axis); stroke-width: 1; }
 .line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.area { fill: var(--series); opacity: 0.1; }
 .bar { fill: var(--series); }
 .break { fill: none; stroke: var(--surface); stroke-width: 2; }
 .dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
@@ -88,7 +82,7 @@ dd { margin: 0; color: var(--ink-2); }
 </head>
 <body>
 <main>
-<nav><a href="index.html">← All reports</a></nav>
+<nav>{{range $i, $l := .Nav}}{{if $i}} · {{end}}<a href="{{.Href}}">{{.Text}}</a>{{end}}</nav>
 <h1>Financial metrics {{.Span}}</h1>
 <p class="subtitle">{{.Subtitle}}</p>
 
@@ -110,8 +104,7 @@ dd { margin: 0; color: var(--ink-2); }
     <text class="tick" x="{{$c.PlotLeft}}" y="{{.Y}}" dx="-8" dy="4" text-anchor="end">{{.Label}}</text>
     {{- end}}
     <line class="baseline" x1="{{.PlotLeft}}" x2="{{.PlotRight}}" y1="{{.BaselineY}}" y2="{{.BaselineY}}"/>
-    {{- if .Area}}
-    <path class="area" d="{{.Area}}"/>
+    {{- if .Line}}
     <path class="line" d="{{.Line}}"/>
     {{- end}}
     {{- range .Bars}}{{if .}}
@@ -139,22 +132,15 @@ dd { margin: 0; color: var(--ink-2); }
   <p class="desc">Daily figures are averages over the {{if eq .Unit "year"}}year (or all years){{else}}month (or year){{end}}.</p>
   <div class="table-wrap">
   <table>
-    <thead><tr>
-      <th>{{if eq .Unit "year"}}Year{{else}}Month{{end}}</th><th>Daily spending</th><th>Daily income</th><th>Net worth</th><th>Savings rate</th>
-      <th>Cash runway</th><th>Asset runway</th><th>FIRE number</th>
-      {{- if .ShowAge}}<th>Min AAW</th><th>Min PAW</th>{{end}}
-    </tr></thead>
+    <thead><tr>{{range .Header}}<th>{{.}}</th>{{end}}</tr></thead>
     <tbody>
-    {{- $age := .ShowAge}}
     {{- range .Rows}}
-      <tr><td>{{.Period}}</td><td>{{.DailyExp}}</td><td>{{.DailyInc}}</td><td>{{.NetWorth}}</td><td>{{.Savings}}</td>
-        <td>{{.ShortRun}}</td><td>{{.LongRun}}</td><td>{{.Fire}}</td>{{if $age}}<td>{{.AAW}}</td><td>{{.PAW}}</td>{{end}}</tr>
+      {{template "row" .}}
     {{- end}}
     </tbody>
-    <tfoot>{{with .Total}}
-      <tr><td>{{.Period}}</td><td>{{.DailyExp}}</td><td>{{.DailyInc}}</td><td>{{.NetWorth}}</td><td>{{.Savings}}</td>
-        <td>{{.ShortRun}}</td><td>{{.LongRun}}</td><td>{{.Fire}}</td>{{if $age}}<td>{{.AAW}}</td><td>{{.PAW}}</td>{{end}}</tr>
-    {{- end}}</tfoot>
+    <tfoot>
+      {{template "row" .Total}}
+    </tfoot>
   </table>
   </div>
 </section>
@@ -170,3 +156,4 @@ dd { margin: 0; color: var(--ink-2); }
 </main>
 </body>
 </html>
+{{define "row"}}<tr><td>{{if .Href}}<a href="{{.Href}}">{{.Period}}</a>{{else}}{{.Period}}{{end}}</td>{{range .Cells}}<td>{{.}}</td>{{end}}</tr>{{end}}

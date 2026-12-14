@@ -80,20 +80,20 @@ const defaultToml = `# hledger-build.toml
 # periodic transaction rules ("~ monthly ...") in your _manual journals.
 # [reports.budget]
 # enabled = false
-# args    = ["balance", "--budget", "--monthly", "--no-elide"]
+# args    = ["balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"]
 #
 # Financial metrics, per year (metrics.html) and per month ({year}-metrics.html):
 # daily spending, savings rate, net worth, runway, FIRE number. Set your age
-# (this year's) to unlock AAW/PAW.
+# (this year's) to unlock the wealth ratio.
 # [reports.metrics]
 # enabled     = true
 # fire_factor = 25          # FIRE multiplier (default 25 = 4% rule)
-# age         = 0           # Your age this year, for AAW/PAW wealth benchmarks (0 = skip)
+# age         = 0           # Your age this year, for the wealth ratio (0 = skip)
 # currency    = ""          # eg "USD" to express everything in USD (default: the main commodity)
 # [reports.metrics.accounts]
 # exclude_expenses = ["expenses:taxes"]           # pay deductions, excluded from daily avg
 # exclude_revenue  = ["revenue:gift", "type:G"]   # windfalls and capital gains
-# cash_assets      = "assets:cash"                # liquid account for short runway
+# cash_assets      = "assets:cash"                # liquid account for cash runway
 
 # --- Custom Reports ---
 # A custom report runs a command and saves its output in reports/ (or, with

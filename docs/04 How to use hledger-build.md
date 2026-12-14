@@ -367,16 +367,24 @@ compute personal finance numbers, with charts of net worth and savings rate:
 `metrics.html` has one row per year, to follow them over the years, and
 `{year}-metrics.html` one row per month of that year.
 
-| Metric       | Meaning                                                                    |
-| ------------ | -------------------------------------------------------------------------- |
-| Daily Exp    | Average daily spending (excluding configured accounts, eg income taxes)    |
-| Daily Inc    | Average daily income (excluding windfalls and capital gains)               |
-| Net Worth    | Assets minus liabilities at end of period                                  |
-| Savings%     | `(take-home − expenses) / take-home`                                       |
-| Short Runway | Liquid cash ÷ daily expense                                                |
-| Long Runway  | Total assets ÷ daily expense                                               |
-| FIRE#        | Annual expenses × FIRE multiplier (default 25 = 4% rule)                   |
-| AAW / PAW    | Average/Prodigious Accumulator of Wealth targets (requires `age`)          |
+| Metric         | Meaning                                                                      |
+| -------------- | ---------------------------------------------------------------------------- |
+| Daily spending | Average per day, excluding pay deductions such as income taxes               |
+| Daily income   | Average per day, excluding windfalls and capital gains                       |
+| Net worth      | Assets minus liabilities at the end of the period, and its change            |
+| Savings rate   | `(take-home income − spending) / take-home income`                           |
+| Uncategorized  | Share of expense amounts, charges and refunds alike, still in `unknown` accounts: they may be transfers or refunds rather than spending. Spending only: uncategorized income isn't counted |
+| Cash runway    | Liquid cash ÷ daily spending                                                 |
+| Asset runway   | Total assets ÷ daily spending                                                |
+| FIRE number    | Annual spending × FIRE multiplier (default 25 = 4% rule)                     |
+| Min AAW / PAW  | Net worth from which you're an Average/Prodigious Accumulator of Wealth: half / twice the expected net worth, age × annual income ÷ 10 (requires `age`) |
+| Wealth ratio   | Net worth ÷ expected net worth: from 0.5× an AAW, from 2× a PAW (requires `age`) |
+
+AAW/PAW and the wealth ratio show per year, and for the whole of a year on its
+own page: a single month's income, annualized, swings too much for them.
+
+The net worth chart's axis fits the values rather than starting at zero, so
+that a year's change shows.
 
 Accounts are selected by type (`type:X` for expenses, `type:R` for revenue,
 `type:A`/`type:L` for assets and liabilities), so they work whatever your
@@ -399,7 +407,12 @@ years use the age you had then.
 `hledger-build metrics` prints the per-year report in the terminal, and
 `hledger-build metrics --year 2026` the months of 2026, with the same
 `[reports.metrics]` settings. Flags such as `--currency` or `--fire-factor`
-override them for one run; `--years 2022-2026` picks the years.
+override them for one run; `--years 2022-2026` picks the years. `--format json`
+gives the same figures for scripts and AI agents, with `null` for a figure
+that isn't defined (eg a savings rate without income).
+
+Each year's metrics page links to that year's dashboard and to the years
+either side; on the all-years page, each year links to its own page.
 
 ## `hledger-build.toml` reference
 
@@ -463,19 +476,19 @@ Everything is optional.
 # ── Budget (a section at the end of the year dashboard) ─────────────────────
 # [reports.budget]
 # enabled = false                        # opt-in
-# args    = ["balance", "--budget", "--monthly", "--no-elide"]
+# args    = ["balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"]
 
 # ── Metrics report ────────────────────────────────────────────────────────────
 # [reports.metrics]
 # enabled     = true
 # fire_factor = 25    # FIRE multiplier (4% rule = 25)
-# age         = 0     # your age this year, to enable AAW/PAW columns (0 = skip)
+# age         = 0     # your age this year, to enable the wealth ratio (0 = skip)
 # currency    = ""    # e.g. "USD" to express everything in USD (default: the main commodity)
 
 # [reports.metrics.accounts]
 # exclude_expenses = ["expenses:taxes"]           # pay deductions, excluded from daily avg
 # exclude_revenue  = ["revenue:gift", "type:G"]   # windfalls and capital gains
-# cash_assets      = "assets:cash"                # liquid cash account for short runway
+# cash_assets      = "assets:cash"                # liquid cash account for cash runway
 ```
 
 All hledger commands are run with `-n`, so a `hledger.conf` file can't change

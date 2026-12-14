@@ -55,7 +55,7 @@ type svgChart struct {
 	Ticks           []svgTick
 	Slots           []svgSlot
 	BaselineY       float64
-	Line, Area      string   // net worth chart
+	Line            string   // net worth chart
 	Bars            []string // savings chart: one path per bar
 	Breaks          []string // savings chart: a break mark across each bar cut off at the axis's end
 	EndDot          *svgLabel
@@ -64,78 +64,129 @@ type svgChart struct {
 
 type statTile struct{ Label, Value, Note string }
 
-type metricsRow struct {
-	Period                                string
-	DailyExp, DailyInc, NetWorth, Savings string
-	ShortRun, LongRun, Fire, AAW, PAW     string
+type navLink struct{ Text, Href string }
+
+// metricsLinks says which report pages exist, for links between them.
+type metricsLinks struct {
+	First, Last int  // the years with metrics pages; 0 if unknown
+	Dashboard   bool // each year has a dashboard, {year}.html
+}
+
+func (l metricsLinks) hasYear(y int) bool { return l.First > 0 && l.First <= y && y <= l.Last }
+
+// metricsTableRow is a row of the table: its period (a link to the period's
+// own page, if it has one), then a cell per metricsColumn.
+type metricsTableRow struct {
+	Period, Href string
+	Cells        []string
 }
 
 type metricsPage struct {
 	Span     string // "2026", or "2022–2026"
 	Unit     string // "month" or "year": what a row is
 	Subtitle string
+	Nav      []navLink
 	Tiles    []statTile
 	Charts   []svgChart
-	ShowAge  bool
-	Rows     []metricsRow
-	Total    metricsRow
+	Header   []string
+	Rows     []metricsTableRow
+	Total    metricsTableRow
 	Notes    []metricsNote
 }
 
-func renderMetricsHTML(w io.Writer, rep metricsReport) error {
-	money := func(v float64) string { return formatMoney(v, rep.Commodity, 2) }
-	toRow := func(label string, m periodMetrics) metricsRow {
-		return metricsRow{
-			Period:   label,
-			DailyExp: money(m.DailyExp),
-			DailyInc: money(m.DailyInc),
-			NetWorth: money(m.NetWorth),
-			Savings:  dash(m.HasSavings, formatPercent(m.Savings)),
-			ShortRun: dash(m.HasRunways, formatDays(m.ShortRun)),
-			LongRun:  dash(m.HasRunways, formatDays(m.LongRun)),
-			Fire:     dash(m.HasRunways, money(m.Fire)),
-			AAW:      money(m.AAW),
-			PAW:      money(m.PAW),
+func renderMetricsHTML(w io.Writer, rep metricsReport, links metricsLinks) error {
+	cols := metricsColumns(rep)
+	toRow := func(period, href string, m periodMetrics) metricsTableRow {
+		r := metricsTableRow{Period: period, Href: href}
+		for _, c := range cols {
+			r.Cells = append(r.Cells, c.Cell(m))
 		}
+		return r
 	}
 
-	t := rep.Total
-	end, avg := "at year end", "yearly average"
-	if rep.Yearly {
-		end, avg = "at the end of "+rep.Rows[len(rep.Rows)-1].Label, "average over all years"
-	}
 	page := metricsPage{
 		Span:     rep.Span,
 		Unit:     cases(rep.Yearly, "year", "month"),
 		Subtitle: metricsSubtitle(rep),
-		Tiles: []statTile{
-			{"Net worth", formatMoney(t.NetWorth, rep.Commodity, 0), end},
-			{
-				"Savings rate",
-				dash(t.HasSavings, formatPercent(t.Savings)),
-				"of take-home income, " + cases(rep.Yearly, "all years", "whole year"),
-			},
-			{"Daily spending", money(t.DailyExp), avg},
-			{"Cash runway", dash(t.HasRunways, formatDays(t.ShortRun)), "liquid cash " + end},
-			{"FIRE number", dash(t.HasRunways, formatMoney(t.Fire, rep.Commodity, 0)),
-				fmt.Sprintf("%dx annual spending", rep.FireFactor)},
-		},
-		Charts: []svgChart{
-			netWorthChart(rep),
-			savingsChart(rep),
-		},
-		ShowAge: rep.Age > 0,
-		Total:   toRow(t.Label, t),
-		Notes:   metricsNotes(rep),
+		Nav:      metricsNav(rep, links),
+		Tiles:    metricsTiles(rep),
+		Charts:   []svgChart{netWorthChart(rep), savingsChart(rep)},
+		Header:   []string{periodHeader(rep)},
+		Total:    toRow(rep.Total.Label, "", rep.Total),
+		Notes:    metricsNotes(rep),
+	}
+	for _, c := range cols {
+		page.Header = append(page.Header, c.Name)
 	}
 	for _, m := range rep.Rows {
-		page.Rows = append(page.Rows, toRow(m.Name, m))
+		href := ""
+		if rep.Yearly && links.hasYear(m.Year) {
+			href = fmt.Sprintf("%d-metrics.html", m.Year)
+		}
+		page.Rows = append(page.Rows, toRow(m.Name, href, m))
 	}
 	tmpl, err := template.New("metrics").Parse(metricsTemplateText)
 	if err != nil {
 		return fmt.Errorf("parsing metrics template: %w", err)
 	}
 	return tmpl.Execute(w, page)
+}
+
+// metricsNav links the page to the reports index and, on a year's page, to
+// the all-years page, the year's dashboard, and the years either side.
+func metricsNav(rep metricsReport, links metricsLinks) []navLink {
+	nav := []navLink{{"← All reports", "index.html"}}
+	if rep.Yearly || len(rep.Rows) == 0 || links.First == 0 {
+		return nav
+	}
+	y := rep.Rows[0].Year
+	nav = append(nav, navLink{"All years", "metrics.html"})
+	if links.Dashboard {
+		nav = append(nav, navLink{fmt.Sprintf("%d dashboard", y), fmt.Sprintf("%d.html", y)})
+	}
+	if links.hasYear(y - 1) {
+		nav = append(nav, navLink{fmt.Sprintf("‹ %d", y-1), fmt.Sprintf("%d-metrics.html", y-1)})
+	}
+	if links.hasYear(y + 1) {
+		nav = append(nav, navLink{fmt.Sprintf("%d ›", y+1), fmt.Sprintf("%d-metrics.html", y+1)})
+	}
+	return nav
+}
+
+func metricsTiles(rep metricsReport) []statTile {
+	t := rep.Total
+	money0 := func(v float64) string { return formatMoney(v, rep.Commodity, 0) }
+	end, avg := "at year end", "yearly average"
+	if rep.Yearly {
+		end, avg = "at the end of "+rep.Rows[len(rep.Rows)-1].Label, "average over all years"
+	}
+	tiles := []statTile{
+		{mNetWorth, money0(t.NetWorth), formatChange(t.Change, rep.Commodity, 0) + " in " + rep.Span},
+		{
+			mSavingsRate,
+			dash(t.HasSavings, formatPercent(t.Savings)),
+			"of take-home income, " + cases(rep.Yearly, "all years", "whole year"),
+		},
+		{mDailySpending, formatMoney(t.DailyExp, rep.Commodity, 2), avg},
+		{
+			mUncategorized,
+			dash(t.HasUncategorized, formatPercent(t.Uncategorized)),
+			"of expense amounts, in unknown accounts",
+		},
+		{mCashRunway, dash(t.HasSpending, formatRunway(t.ShortRun)), "liquid cash " + end},
+		{mFireNumber, dash(t.HasSpending, money0(t.Fire)), fmt.Sprintf("%dx annual spending", rep.FireFactor)},
+	}
+	if rep.Age > 0 {
+		tiles = append(tiles, statTile{
+			mWealthRatio,
+			dash(t.HasWealth, formatRatio(t.WealthRatio)),
+			dash(
+				t.HasWealth,
+				"of expected net worth; AAW from "+money0(t.Expected/2)+", PAW from "+money0(t.Expected*2),
+			),
+		})
+	}
+	return tiles
 }
 
 func metricsSubtitle(rep metricsReport) string {
@@ -167,35 +218,34 @@ func netWorthChart(rep metricsReport) svgChart {
 	for i, m := range rep.Rows {
 		vals[i] = m.NetWorth
 	}
-	scale := newScale(vals, compactNumber)
+	// Not from zero: a line shows change, and from zero a year's change would
+	// be a flat line along the top.
+	scale := newScale(vals, false, compactNumber)
 	c := baseChart(
-		"Net worth",
+		mNetWorth,
 		"Assets minus liabilities at the end of each "+cases(rep.Yearly, "year", "month"),
 		scale,
 	)
 	c.Slots = slots(rep, func(m periodMetrics) string {
-		return "Net worth " + formatMoney(m.NetWorth, rep.Commodity, 2)
+		return "Net worth " + formatMoney(m.NetWorth, rep.Commodity, 2) +
+			" (" + formatChange(m.Change, rep.Commodity, 2) + ")"
 	})
 
-	var line, area strings.Builder
+	var line strings.Builder
 	for i, v := range vals {
-		x, y := c.Slots[i].X, scale.y(v)
+		cmd := " L"
 		if i == 0 {
-			fmt.Fprintf(&line, "M%s %s", f1(x), f1(y))
-			fmt.Fprintf(&area, "M%s %s L%s %s", f1(x), f1(c.BaselineY), f1(x), f1(y))
-		} else {
-			fmt.Fprintf(&line, " L%s %s", f1(x), f1(y))
-			fmt.Fprintf(&area, " L%s %s", f1(x), f1(y))
+			cmd = "M"
 		}
+		fmt.Fprintf(&line, "%s%s %s", cmd, f1(c.Slots[i].X), f1(scale.y(v)))
 	}
 	if len(vals) > 0 {
 		last := len(vals) - 1
-		fmt.Fprintf(&area, " L%s %s Z", f1(c.Slots[last].X), f1(c.BaselineY))
 		x, y := c.Slots[last].X, scale.y(vals[last])
 		c.EndDot = &svgLabel{X: x, Y: round1(y)}
 		c.Label = &svgLabel{X: x, Y: round1(y - 10), Text: formatMoney(vals[last], rep.Commodity, 0)}
 	}
-	c.Line, c.Area = line.String(), area.String()
+	c.Line = line.String()
 	return c
 }
 
@@ -215,12 +265,12 @@ func savingsChart(rep metricsReport) svgChart {
 			cut = cut || clamp(m.Savings) != m.Savings
 		}
 	}
-	scale := newScale(vals, func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" })
+	scale := newScale(vals, true, func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" })
 	subtitle := "Share of take-home income not spent, per " + cases(rep.Yearly, "year", "month")
 	if cut {
 		subtitle += ". Bars past ±100% are cut off; the table has their values"
 	}
-	c := baseChart("Savings rate", subtitle, scale)
+	c := baseChart(mSavingsRate, subtitle, scale)
 	c.Slots = slots(rep, func(m periodMetrics) string {
 		if !m.HasSavings {
 			return "no take-home income"
@@ -286,7 +336,7 @@ func baseChart(title, subtitle string, s scale) svgChart {
 		Title: title, Subtitle: subtitle,
 		W: chartW, H: chartH,
 		PlotLeft: plotLeft, PlotRight: plotRight, PlotTop: plotTop, PlotBottom: plotBottom,
-		BaselineY: round1(s.y(0)),
+		BaselineY: round1(s.y(math.Max(s.lo, math.Min(0, s.hi)))), // zero, or the end of the axis nearest it
 	}
 	for _, v := range s.ticks {
 		c.Ticks = append(c.Ticks, svgTick{Y: round1(s.y(v)), Label: s.format(v)})
@@ -310,20 +360,29 @@ func barPath(x, w, y, baseline float64) string {
 		f1(x+w-math.Abs(r)), f1(x+w), f1(y), f1(x+w), f1(y+r), f1(baseline))
 }
 
-// scale maps values to the plot's vertical range, always including zero.
+// scale maps values to the plot's vertical range.
 type scale struct {
 	lo, hi float64
 	ticks  []float64
 	format func(float64) string
 }
 
-func newScale(vals []float64, format func(float64) string) scale {
-	lo, hi := 0.0, 0.0
+// newScale fits a scale to vals, and to zero if withZero (which bars need:
+// their length is their value).
+func newScale(vals []float64, withZero bool, format func(float64) string) scale {
+	lo, hi := math.Inf(1), math.Inf(-1)
+	if withZero || len(vals) == 0 {
+		lo, hi = 0, 0
+	}
 	for _, v := range vals {
 		lo, hi = math.Min(lo, v), math.Max(hi, v)
 	}
 	if lo == hi {
-		hi = lo + 1
+		pad := math.Max(math.Abs(lo)/20, 1)
+		hi += pad
+		if !withZero {
+			lo -= pad
+		}
 	}
 	step := niceStep((hi - lo) / 4)
 	lo = math.Floor(lo/step) * step

@@ -37,12 +37,13 @@ The budget report is disabled by default. Enable it in `hledger-build.toml`:
 ```toml
 [reports.budget]
 enabled = true
-# args    = ["balance", "--budget", "--monthly", "--no-elide"]
+# args    = ["balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"]
 ```
 
 It then appears as the last section of each year's dashboard
 (`reports/{year}.html`). Since hledger can't draw budget reports as charts yet,
-this section is a table.
+this section is a table. It covers spending only (`type:X`), at cost, so that
+transfers and investment trades don't show up as unbudgeted.
 
 To run it yourself, eg for the current month:
 

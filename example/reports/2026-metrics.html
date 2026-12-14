@@ -19,7 +19,7 @@
   --hover: rgba(11,11,11,0.04);
 }
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
+  :root {
     color-scheme: dark;
     --page: #0d0d0d;
     --surface: #1a1a19;
@@ -33,12 +33,6 @@
     --hover: rgba(255,255,255,0.05);
   }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
-  --muted: #898781; --grid: #2c2c2a; --axis: #383835;
-  --border: rgba(255,255,255,0.10); --series: #3987e5; --hover: rgba(255,255,255,0.05);
-}
 * { box-sizing: border-box; }
 body {
   margin: 0; padding: 32px 16px 48px;
@@ -46,15 +40,16 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.4;
 }
-main { max-width: 960px; margin: 0 auto; }
-nav a { color: var(--ink-2); font-size: 14px; }
+main { max-width: 1040px; margin: 0 auto; }
+nav { color: var(--muted); font-size: 14px; }
+nav a, td a { color: var(--ink-2); }
 h1 { font-size: 22px; margin: 12px 0 2px; }
 .subtitle { color: var(--ink-2); margin: 0 0 20px; font-size: 14px; }
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
   padding: 20px; margin-bottom: 16px;
 }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
 .tile .label { color: var(--ink-2); font-size: 13px; }
 .tile .value { font-size: 24px; font-weight: 600; margin: 2px 0; }
@@ -67,7 +62,6 @@ svg text { font-family: inherit; }
 .gridline { stroke: var(--grid); stroke-width: 1; }
 .baseline { stroke: var(--axis); stroke-width: 1; }
 .line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.area { fill: var(--series); opacity: 0.1; }
 .bar { fill: var(--series); }
 .break { fill: none; stroke: var(--surface); stroke-width: 2; }
 .dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
@@ -88,16 +82,18 @@ dd { margin: 0; color: var(--ink-2); }
 </head>
 <body>
 <main>
-<nav><a href="index.html">← All reports</a></nav>
+<nav><a href="index.html">← All reports</a> · <a href="metrics.html">All years</a> · <a href="2026.html">2026 dashboard</a> · <a href="2025-metrics.html">‹ 2025</a></nav>
 <h1>Financial metrics 2026</h1>
 <p class="subtitle">Amounts in $; balances at market value</p>
 
 <section class="tiles" aria-label="Summary">
-  <div class="tile"><div class="label">Net worth</div><div class="value">$7,681</div><div class="note">at year end</div></div>
+  <div class="tile"><div class="label">Net worth</div><div class="value">$7,681</div><div class="note">&#43;$3,277 in 2026</div></div>
   <div class="tile"><div class="label">Savings rate</div><div class="value">97.7%</div><div class="note">of take-home income, whole year</div></div>
   <div class="tile"><div class="label">Daily spending</div><div class="value">$0.20</div><div class="note">yearly average</div></div>
-  <div class="tile"><div class="label">Cash runway</div><div class="value">1,008d</div><div class="note">liquid cash at year end</div></div>
+  <div class="tile"><div class="label">Uncategorized</div><div class="value">43.3%</div><div class="note">of expense amounts, in unknown accounts</div></div>
+  <div class="tile"><div class="label">Cash runway</div><div class="value">2.8 years</div><div class="note">liquid cash at year end</div></div>
   <div class="tile"><div class="label">FIRE number</div><div class="value">$1,810</div><div class="note">25x annual spending</div></div>
+  <div class="tile"><div class="label">Wealth ratio</div><div class="value">1.0×</div><div class="note">of expected net worth; AAW from $4,000, PAW from $16,000</div></div>
 </section>
 
 <section class="card">
@@ -105,44 +101,43 @@ dd { margin: 0; color: var(--ink-2); }
   <p class="desc">Assets minus liabilities at the end of each month</p>
   <svg viewBox="0 0 720 220" role="img" aria-label="Net worth by month; values are listed in the table below">
     <line class="gridline" x1="64" x2="704" y1="192" y2="192"/>
-    <text class="tick" x="64" y="192" dx="-8" dy="4" text-anchor="end">0</text>
+    <text class="tick" x="64" y="192" dx="-8" dy="4" text-anchor="end">7,500</text>
     <line class="gridline" x1="64" x2="704" y1="150" y2="150"/>
-    <text class="tick" x="64" y="150" dx="-8" dy="4" text-anchor="end">2,000</text>
+    <text class="tick" x="64" y="150" dx="-8" dy="4" text-anchor="end">7,550</text>
     <line class="gridline" x1="64" x2="704" y1="108" y2="108"/>
-    <text class="tick" x="64" y="108" dx="-8" dy="4" text-anchor="end">4,000</text>
+    <text class="tick" x="64" y="108" dx="-8" dy="4" text-anchor="end">7,600</text>
     <line class="gridline" x1="64" x2="704" y1="66" y2="66"/>
-    <text class="tick" x="64" y="66" dx="-8" dy="4" text-anchor="end">6,000</text>
+    <text class="tick" x="64" y="66" dx="-8" dy="4" text-anchor="end">7,650</text>
     <line class="gridline" x1="64" x2="704" y1="24" y2="24"/>
-    <text class="tick" x="64" y="24" dx="-8" dy="4" text-anchor="end">8,000</text>
+    <text class="tick" x="64" y="24" dx="-8" dy="4" text-anchor="end">7,700</text>
     <line class="baseline" x1="64" x2="704" y1="192" y2="192"/>
-    <path class="area" d="M90.7 192 L90.7 32.7 L144 33.8 L197.3 34.1 L250.7 34.1 L304 34.1 L357.3 33.2 L410.7 33.2 L464 33.2 L517.3 32.9 L570.7 32.9 L624 32.9 L677.3 30.7 L677.3 192 Z"/>
-    <path class="line" d="M90.7 32.7 L144 33.8 L197.3 34.1 L250.7 34.1 L304 34.1 L357.3 33.2 L410.7 33.2 L464 33.2 L517.3 32.9 L570.7 32.9 L624 32.9 L677.3 30.7"/>
-    <circle class="dot" cx="677.3" cy="30.7" r="4"/>
-    <text class="value-label" x="677.3" y="20.7" text-anchor="end">$7,681</text>
+    <path class="line" d="M90.7 121.4 L144 165.4 L197.3 178 L250.7 178 L304 178 L357.3 140.2 L410.7 140.2 L464 140.2 L517.3 127.6 L570.7 127.6 L624 127.6 L677.3 40.2"/>
+    <circle class="dot" cx="677.3" cy="40.2" r="4"/>
+    <text class="value-label" x="677.3" y="30.2" text-anchor="end">$7,681</text>
     <text class="tick" x="90.7" y="220" dy="-8" text-anchor="middle">Jan</text>
-    <rect class="hit" x="64" y="24" width="53.3" height="192"><title>Jan 2026 · Net worth $7,584.07</title></rect>
+    <rect class="hit" x="64" y="24" width="53.3" height="192"><title>Jan 2026 · Net worth $7,584.07 (&#43;$3,179.99)</title></rect>
     <text class="tick" x="144" y="220" dy="-8" text-anchor="middle">Feb</text>
-    <rect class="hit" x="117.3" y="24" width="53.3" height="192"><title>Feb 2026 · Net worth $7,531.67</title></rect>
+    <rect class="hit" x="117.3" y="24" width="53.3" height="192"><title>Feb 2026 · Net worth $7,531.67 (-$52.40)</title></rect>
     <text class="tick" x="197.3" y="220" dy="-8" text-anchor="middle">Mar</text>
-    <rect class="hit" x="170.7" y="24" width="53.3" height="192"><title>Mar 2026 · Net worth $7,516.67</title></rect>
+    <rect class="hit" x="170.7" y="24" width="53.3" height="192"><title>Mar 2026 · Net worth $7,516.67 (-$15.00)</title></rect>
     <text class="tick" x="250.7" y="220" dy="-8" text-anchor="middle">Apr</text>
-    <rect class="hit" x="224" y="24" width="53.3" height="192"><title>Apr 2026 · Net worth $7,516.67</title></rect>
+    <rect class="hit" x="224" y="24" width="53.3" height="192"><title>Apr 2026 · Net worth $7,516.67 ($0.00)</title></rect>
     <text class="tick" x="304" y="220" dy="-8" text-anchor="middle">May</text>
-    <rect class="hit" x="277.3" y="24" width="53.3" height="192"><title>May 2026 · Net worth $7,516.67</title></rect>
+    <rect class="hit" x="277.3" y="24" width="53.3" height="192"><title>May 2026 · Net worth $7,516.67 ($0.00)</title></rect>
     <text class="tick" x="357.3" y="220" dy="-8" text-anchor="middle">Jun</text>
-    <rect class="hit" x="330.7" y="24" width="53.3" height="192"><title>Jun 2026 · Net worth $7,561.67</title></rect>
+    <rect class="hit" x="330.7" y="24" width="53.3" height="192"><title>Jun 2026 · Net worth $7,561.67 (&#43;$45.00)</title></rect>
     <text class="tick" x="410.7" y="220" dy="-8" text-anchor="middle">Jul</text>
-    <rect class="hit" x="384" y="24" width="53.3" height="192"><title>Jul 2026 · Net worth $7,561.67</title></rect>
+    <rect class="hit" x="384" y="24" width="53.3" height="192"><title>Jul 2026 · Net worth $7,561.67 ($0.00)</title></rect>
     <text class="tick" x="464" y="220" dy="-8" text-anchor="middle">Aug</text>
-    <rect class="hit" x="437.3" y="24" width="53.3" height="192"><title>Aug 2026 · Net worth $7,561.67</title></rect>
+    <rect class="hit" x="437.3" y="24" width="53.3" height="192"><title>Aug 2026 · Net worth $7,561.67 ($0.00)</title></rect>
     <text class="tick" x="517.3" y="220" dy="-8" text-anchor="middle">Sep</text>
-    <rect class="hit" x="490.7" y="24" width="53.3" height="192"><title>Sep 2026 · Net worth $7,576.67</title></rect>
+    <rect class="hit" x="490.7" y="24" width="53.3" height="192"><title>Sep 2026 · Net worth $7,576.67 (&#43;$15.00)</title></rect>
     <text class="tick" x="570.7" y="220" dy="-8" text-anchor="middle">Oct</text>
-    <rect class="hit" x="544" y="24" width="53.3" height="192"><title>Oct 2026 · Net worth $7,576.67</title></rect>
+    <rect class="hit" x="544" y="24" width="53.3" height="192"><title>Oct 2026 · Net worth $7,576.67 ($0.00)</title></rect>
     <text class="tick" x="624" y="220" dy="-8" text-anchor="middle">Nov</text>
-    <rect class="hit" x="597.3" y="24" width="53.3" height="192"><title>Nov 2026 · Net worth $7,576.67</title></rect>
+    <rect class="hit" x="597.3" y="24" width="53.3" height="192"><title>Nov 2026 · Net worth $7,576.67 ($0.00)</title></rect>
     <text class="tick" x="677.3" y="220" dy="-8" text-anchor="middle">Dec</text>
-    <rect class="hit" x="650.7" y="24" width="53.3" height="192"><title>Dec 2026 · Net worth $7,680.67</title></rect>
+    <rect class="hit" x="650.7" y="24" width="53.3" height="192"><title>Dec 2026 · Net worth $7,680.67 (&#43;$104.00)</title></rect>
   </svg>
 </section>
 <section class="card">
@@ -193,39 +188,24 @@ dd { margin: 0; color: var(--ink-2); }
   <p class="desc">Daily figures are averages over the month (or year).</p>
   <div class="table-wrap">
   <table>
-    <thead><tr>
-      <th>Month</th><th>Daily spending</th><th>Daily income</th><th>Net worth</th><th>Savings rate</th>
-      <th>Cash runway</th><th>Asset runway</th><th>FIRE number</th><th>Min AAW</th><th>Min PAW</th>
-    </tr></thead>
+    <thead><tr><th>Month</th><th>Daily spending</th><th>Daily income</th><th>Net worth</th><th>Savings rate</th><th>Uncategorized</th><th>Cash runway</th><th>Asset runway</th><th>FIRE number</th></tr></thead>
     <tbody>
-      <tr><td>Jan 2026</td><td>$0.65</td><td>$103.23</td><td>$7,584.07</td><td>99.4%</td>
-        <td>310d</td><td>11,749d</td><td>$5,890.04</td><td>$47,096.77</td><td>$188,387.10</td></tr>
-      <tr><td>Feb 2026</td><td>$1.87</td><td>$0.00</td><td>$7,531.67</td><td>—</td>
-        <td>107d</td><td>4,025d</td><td>$17,076.79</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Mar 2026</td><td>$0.00</td><td>$0.00</td><td>$7,516.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Apr 2026</td><td>$0.00</td><td>$0.00</td><td>$7,516.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>May 2026</td><td>$0.00</td><td>$0.00</td><td>$7,516.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Jun 2026</td><td>$0.00</td><td>$0.00</td><td>$7,561.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Jul 2026</td><td>$0.00</td><td>$0.00</td><td>$7,561.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Aug 2026</td><td>$0.00</td><td>$0.00</td><td>$7,561.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Sep 2026</td><td>$0.00</td><td>$0.00</td><td>$7,576.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Oct 2026</td><td>$0.00</td><td>$0.00</td><td>$7,576.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Nov 2026</td><td>$0.00</td><td>$0.00</td><td>$7,576.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
-      <tr><td>Dec 2026</td><td>$0.00</td><td>$0.00</td><td>$7,680.67</td><td>—</td>
-        <td>—</td><td>—</td><td>—</td><td>$0.00</td><td>$0.00</td></tr>
+      <tr><td>Jan 2026</td><td>$0.65</td><td>$103.23</td><td>$7,584.07</td><td>99.4%</td><td>100.0%</td><td>10 months</td><td>32 years</td><td>$5,890.04</td></tr>
+      <tr><td>Feb 2026</td><td>$1.87</td><td>$0.00</td><td>$7,531.67</td><td>—</td><td>0.0%</td><td>4 months</td><td>11 years</td><td>$17,076.79</td></tr>
+      <tr><td>Mar 2026</td><td>$0.00</td><td>$0.00</td><td>$7,516.67</td><td>—</td><td>100.0%</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Apr 2026</td><td>$0.00</td><td>$0.00</td><td>$7,516.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>May 2026</td><td>$0.00</td><td>$0.00</td><td>$7,516.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Jun 2026</td><td>$0.00</td><td>$0.00</td><td>$7,561.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Jul 2026</td><td>$0.00</td><td>$0.00</td><td>$7,561.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Aug 2026</td><td>$0.00</td><td>$0.00</td><td>$7,561.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Sep 2026</td><td>$0.00</td><td>$0.00</td><td>$7,576.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Oct 2026</td><td>$0.00</td><td>$0.00</td><td>$7,576.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Nov 2026</td><td>$0.00</td><td>$0.00</td><td>$7,576.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td>Dec 2026</td><td>$0.00</td><td>$0.00</td><td>$7,680.67</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
     </tbody>
     <tfoot>
-      <tr><td>Year</td><td>$0.20</td><td>$8.77</td><td>$7,680.67</td><td>97.7%</td>
-        <td>1,008d</td><td>38,716d</td><td>$1,810.25</td><td>$4,000.00</td><td>$16,000.00</td></tr></tfoot>
+      <tr><td>Year</td><td>$0.20</td><td>$8.77</td><td>$7,680.67</td><td>97.7%</td><td>43.3%</td><td>2.8 years</td><td>106 years</td><td>$1,810.25</td></tr>
+    </tfoot>
   </table>
   </div>
 </section>
@@ -233,16 +213,20 @@ dd { margin: 0; color: var(--ink-2); }
 <section class="card">
   <h2>Notes</h2>
   <dl>
-    <dt>Daily Exp/Inc</dt><dd>average for the month/year, excl. pay deductions, windfalls and capital gains</dd>
-    <dt>Net Worth</dt><dd>assets minus liabilities at end of period</dd>
-    <dt>Savings%</dt><dd>(take-home income - expenses) / take-home income</dd>
-    <dt>Short Runway</dt><dd>liquid cash / daily expense</dd>
-    <dt>Long Runway</dt><dd>total assets / daily expense</dd>
-    <dt>FIRE#</dt><dd>25x annual expenses (Financial Independence, Retire Early)</dd>
-    <dt>AAW/PAW</dt><dd>target net worth benchmarks (Average/Prodigious Accumulator of Wealth) at age 25</dd>
+    <dt>Daily spending</dt><dd>average per day over the month (or year), excluding pay deductions such as income taxes</dd>
+    <dt>Daily income</dt><dd>average per day over the month (or year), excluding windfalls and capital gains</dd>
+    <dt>Net worth</dt><dd>assets minus liabilities at the end of the period</dd>
+    <dt>Savings rate</dt><dd>(take-home income − spending) ÷ take-home income</dd>
+    <dt>Uncategorized</dt><dd>share of the amounts through expense accounts, charges and refunds alike, still in unknown accounts. They may be transfers or refunds rather than spending, which would skew every figure here. Uncategorized income isn&#39;t counted</dd>
+    <dt>Cash runway</dt><dd>liquid cash ÷ daily spending: how long cash alone would last</dd>
+    <dt>Asset runway</dt><dd>total assets ÷ daily spending</dd>
+    <dt>FIRE number</dt><dd>25x annual spending (Financial Independence, Retire Early)</dd>
+    <dt>Min AAW, Min PAW</dt><dd>the net worth from which you&#39;re an Average or a Prodigious Accumulator of Wealth (The Millionaire Next Door): half, or twice, the expected net worth, which is age × annual income ÷ 10, at age 25</dd>
+    <dt>Wealth ratio</dt><dd>net worth ÷ expected net worth: from 0.5× an AAW, from 2× a PAW</dd>
     <dt>Valuation</dt><dd>spending and income at cost; net worth and runways at market value at the end of each period</dd>
   </dl>
 </section>
 </main>
 </body>
 </html>
+

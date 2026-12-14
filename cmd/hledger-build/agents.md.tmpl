@@ -39,7 +39,10 @@ A source is a directory under `sources/` with a `raw/` directory, eg
 `sources/mybank/checking`. Its CSV files are in `raw/<year>/`; if it has a
 `preprocess` script, hledger reads the cleaned copies in `cleaned/<year>/`. If
 it has a `convert` script, that script converts its files instead of hledger
-and its rules (ask the user before adding either script).
+and its rules (ask the user before adding either script). Rules can do more
+than they seem to: one transaction spread over several consecutive CSV rows,
+such as the two sides of a trade or a currency exchange, is joined into one by
+the `merge` rule (search the manual for `^   merge`), so it needs no script.
 
 ## Commands
 
@@ -49,7 +52,7 @@ and its rules (ask the user before adding either script).
 | `hledger-build check` | Validates everything strictly: undeclared accounts, balance assertions, investment lots. |
 | `hledger-build unknown` | Lists uncategorized transactions with their CSV records (`--json`, `--source S`, `--year Y`). |
 | `hledger-build status` | What the next build would rebuild, without running it. |
-| `hledger-build metrics` | Savings rate, spending, net worth, runway per year; `--year Y` for the months of one year. |
+| `hledger-build metrics` | Savings rate, spending, net worth, runway, uncategorized share per year; `--year Y` for the months of one year; `--format json` to read the figures. |
 | `hledger -f main.journal accounts --declared` | The accounts you may use. |
 | `hledger -f main.journal tx [QUERY]` | One line per transaction: the quickest way to scan them. |
 | `hledger -f main.journal descriptions` | Every distinct description, eg to find ones that need cleaning. |

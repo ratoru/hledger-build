@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
@@ -148,7 +149,7 @@ func TestComputeMetrics(t *testing.T) {
 	if !jan.HasSavings || !approx(jan.Savings, 500.0/3600*100) {
 		t.Errorf("jan savings = %v (%v), want %v", jan.Savings, jan.HasSavings, 500.0/3600*100)
 	}
-	if !jan.HasRunways || !approx(jan.ShortRun, 10) || !approx(jan.LongRun, 100) {
+	if !jan.HasSpending || !approx(jan.ShortRun, 10) || !approx(jan.LongRun, 100) {
 		t.Errorf("jan runways = %v/%v, want 10/100", jan.ShortRun, jan.LongRun)
 	}
 	if !approx(jan.Fire, 100*365*25) {
@@ -156,7 +157,7 @@ func TestComputeMetrics(t *testing.T) {
 	}
 
 	feb := rep.Rows[1]
-	if feb.HasSavings || feb.HasRunways {
+	if feb.HasSavings || feb.HasSpending {
 		t.Errorf("feb has no income or spending, want no savings/runway: %+v", feb)
 	}
 
@@ -171,8 +172,14 @@ func TestComputeMetrics(t *testing.T) {
 	if !approx(year.LongRun, 10000/(3100.0/365)) {
 		t.Errorf("year long runway = %v", year.LongRun)
 	}
-	if !approx(year.AAW, 4000*30/10/2) {
-		t.Errorf("year AAW = %v, want %v", year.AAW, 4000*30/10/2)
+	// Expected net worth: age 30 × $4,000 a year ÷ 10 = $12,000.
+	if !year.HasWealth || !approx(year.Expected, 12000) || !approx(year.WealthRatio, 8000.0/12000) {
+		t.Errorf(
+			"year expected net worth = %v, ratio %v; want 12000, %v",
+			year.Expected,
+			year.WealthRatio,
+			8000.0/12000,
+		)
 	}
 }
 
@@ -211,13 +218,118 @@ func TestNiceStep(t *testing.T) {
 }
 
 func TestNewScaleIncludesZero(t *testing.T) {
-	s := newScale([]float64{7400, 7600}, compactNumber)
+	s := newScale([]float64{7400, 7600}, true, compactNumber)
 	if s.lo != 0 || s.hi < 7600 {
 		t.Errorf("scale = [%v, %v], want [0, >=7600]", s.lo, s.hi)
 	}
-	s = newScale([]float64{-30, 80}, compactNumber)
+	s = newScale([]float64{-30, 80}, true, compactNumber)
 	if s.lo > -30 || s.hi < 80 || !slices.Contains(s.ticks, 0) {
 		t.Errorf("scale = [%v, %v] ticks %v, want to span -30..80 with a 0 tick", s.lo, s.hi, s.ticks)
+	}
+}
+
+// TestNewScaleFitsData verifies that a scale without zero fits the values,
+// so a line's change shows, and that a single value still gets a range.
+func TestNewScaleFitsData(t *testing.T) {
+	s := newScale([]float64{7516, 7681}, false, compactNumber)
+	if s.lo != 7500 || s.hi != 7700 || len(s.ticks) != 5 {
+		t.Errorf("scale = [%v, %v] ticks %v, want [7500, 7700] in 5 ticks", s.lo, s.hi, s.ticks)
+	}
+	s = newScale([]float64{7681}, false, compactNumber)
+	if s.lo >= 7681 || s.hi <= 7681 {
+		t.Errorf("scale = [%v, %v], want it around 7681", s.lo, s.hi)
+	}
+	c := baseChart("", "", s)
+	if c.BaselineY != plotBottom {
+		t.Errorf("baseline at %v, want the plot's bottom (%v): zero is below the axis", c.BaselineY, plotBottom)
+	}
+}
+
+func TestFormatRunway(t *testing.T) {
+	tests := []struct {
+		days float64
+		want string
+	}{
+		{1, "1 day"}, {45.4, "45 days"}, {-12, "-12 days"},
+		{310, "10 months"}, {1008, "2.8 years"}, {38716, "106 years"},
+	}
+	for _, tc := range tests {
+		if got := formatRunway(tc.days); got != tc.want {
+			t.Errorf("formatRunway(%v) = %q, want %q", tc.days, got, tc.want)
+		}
+	}
+}
+
+func TestFormatChange(t *testing.T) {
+	for v, want := range map[float64]string{3277.4: "+$3,277", -12: "-$12", 0.2: "$0"} {
+		if got := formatChange(v, "$", 0); got != want {
+			t.Errorf("formatChange(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// TestComputeMetricsChangeAndUncategorized verifies the change in net worth,
+// from the balances before the first period, and the share of expense
+// amounts not yet categorized.
+func TestComputeMetricsChangeAndUncategorized(t *testing.T) {
+	get := func(name, key string) float64 {
+		switch name {
+		case "assets": // $1,000 at the end of 2025, then $100 more each month
+			if m, _ := time.Parse(time.DateOnly, key); m.Year() == 2026 {
+				return 1000 + 100*float64(m.Month())
+			}
+			return 1000
+		case "expenses", "expense_charges":
+			return 400
+		case "unknown", "unknown_charges":
+			return 100
+		}
+		return 0
+	}
+	rep := computeMetrics(metricsOptions{Year: 2026, FireFactor: 25}, "$",
+		metricsPeriods(false, 2026, 2026), dateSpan{}, get)
+	if jan := rep.Rows[0]; !approx(jan.NetWorth, 1100) || !approx(jan.Change, 100) {
+		t.Errorf("jan net worth %v change %v, want 1100, 100", jan.NetWorth, jan.Change)
+	}
+	if !approx(rep.Total.Change, 1200) {
+		t.Errorf("year change = %v, want 1200", rep.Total.Change)
+	}
+	if !rep.Total.HasUncategorized || !approx(rep.Total.Uncategorized, 25) {
+		t.Errorf("uncategorized = %v, want 25%%", rep.Total.Uncategorized)
+	}
+}
+
+// TestUncategorizedCountsRefunds verifies that refunds in unknown accounts
+// count towards the uncategorized share, rather than cancelling out charges.
+func TestUncategorizedCountsRefunds(t *testing.T) {
+	tests := []struct {
+		name                             string
+		exp, expCharges, unk, unkCharges float64
+		want                             float64
+		defined                          bool
+	}{
+		// $200 of charges, and a $10 refund (of an earlier period's charge)
+		// in an unknown account: $10 of $210 is uncategorized, not -$10 of $190.
+		{"refund of an earlier charge", 190, 200, -10, 0, 10.0 / 210 * 100, true},
+		// A $10 charge and its refund, both uncategorized: all of it, though
+		// the spending nets to zero.
+		{"charge and refund", 0, 10, 0, 10, 100, true},
+		{"no refunds", 400, 400, 100, 100, 25, true},
+		{"no expenses", 0, 0, 0, 0, 0, false},
+	}
+	for _, tc := range tests {
+		a := periodAmounts{
+			exp:            tc.exp,
+			expCharges:     tc.expCharges,
+			unknown:        tc.unk,
+			unknownCharges: tc.unkCharges,
+			days:           30,
+		}
+		m := rowMetrics("", a, 25, 0)
+		if m.HasUncategorized != tc.defined || !approx(m.Uncategorized, tc.want) {
+			t.Errorf("%s: uncategorized = %v (defined %v), want %v (%v)",
+				tc.name, m.Uncategorized, m.HasUncategorized, tc.want, tc.defined)
+		}
 	}
 }
 
@@ -251,17 +363,22 @@ func sampleYearlyReport() metricsReport {
 
 func TestRenderMetricsHTML(t *testing.T) {
 	var buf bytes.Buffer
-	if err := renderMetricsHTML(&buf, sampleReport()); err != nil {
+	links := metricsLinks{First: 2025, Last: 2026, Dashboard: true}
+	if err := renderMetricsHTML(&buf, sampleReport(), links); err != nil {
 		t.Fatalf("renderMetricsHTML: %v", err)
 	}
 	out := buf.String()
 	for _, want := range []string{
 		"<title>Financial metrics 2026</title>",
+		`<a href="metrics.html">All years</a>`,
+		`<a href="2026.html">2026 dashboard</a>`,
+		`<a href="2025-metrics.html">‹ 2025</a>`,
 		"Amounts in $; balances at market value",
 		`<svg viewBox="0 0 720 220"`,
 		`class="line"`,
 		`class="bar"`,
-		"<title>Jan 2026 · Net worth $5,000.00</title>",
+		"<title>Jan 2026 · Net worth $5,000.00 ($0.00)</title>",
+		"<th>Uncategorized</th>",
 		"&lt;VTI&gt;", // commodity names are escaped
 		`href="index.html"`,
 	} {
@@ -272,10 +389,13 @@ func TestRenderMetricsHTML(t *testing.T) {
 	if strings.Contains(out, "<VTI>") {
 		t.Error("commodity name was not escaped")
 	}
+	if strings.Contains(out, "2027") {
+		t.Error("links to 2027, which has no page")
+	}
 
 	// Rendering is deterministic (no dates or map ordering in the output).
 	var again bytes.Buffer
-	_ = renderMetricsHTML(&again, sampleReport())
+	_ = renderMetricsHTML(&again, sampleReport(), links)
 	if again.String() != out {
 		t.Error("two renders of the same report differ")
 	}
@@ -287,7 +407,7 @@ func TestRenderMetricsText(t *testing.T) {
 		t.Fatalf("renderMetricsText: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"Financial Metrics: 2026", "2026-01", "Year Avg", "$5,000.00", "Valuation:"} {
+	for _, want := range []string{"Financial metrics 2026", "Jan 2026", "\nYear ", "$5,000.00", "Uncategorized", "Valuation:"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("text output missing %q:\n%s", want, out)
 		}
@@ -437,8 +557,8 @@ func TestComputeMetricsYearly(t *testing.T) {
 		t.Errorf("2024: daily exp %v, savings %v; want %v, 70", y24.DailyExp, y24.Savings, 900.0/366)
 	}
 	// Age 40 in 2026, so 38 in 2024.
-	if want := 3000.0 / 366 * 365 * 38 / 10 / 2; !approx(y24.AAW, want) {
-		t.Errorf("2024 AAW = %v, want %v", y24.AAW, want)
+	if want := 3000.0 / 366 * 365 * 38 / 10; !approx(y24.Expected, want) {
+		t.Errorf("2024 expected net worth = %v, want %v", y24.Expected, want)
 	}
 	tot := rep.Total
 	if tot.Label != "All years" || !approx(tot.DailyExp, 2700.0/(366+365+365)) || !approx(tot.Savings, 70) {
@@ -465,7 +585,7 @@ func TestComputeMetricsTxnSpan(t *testing.T) {
 			t.Errorf("%s daily exp = %v, want %v", rep.Rows[i].Label, got, want)
 		}
 	}
-	if rep.Rows[0].HasRunways {
+	if rep.Rows[0].HasSpending {
 		t.Error("2024 has no transactions, want no runways")
 	}
 	// 2024 has no transactions, so it adds no days (sampleGet's flows for it
@@ -538,7 +658,7 @@ func TestParseYears(t *testing.T) {
 
 func TestRenderMetricsYearly(t *testing.T) {
 	var buf bytes.Buffer
-	if err := renderMetricsHTML(&buf, sampleYearlyReport()); err != nil {
+	if err := renderMetricsHTML(&buf, sampleYearlyReport(), metricsLinks{First: 2025, Last: 2026}); err != nil {
 		t.Fatalf("renderMetricsHTML: %v", err)
 	}
 	out := buf.String()
@@ -550,6 +670,9 @@ func TestRenderMetricsYearly(t *testing.T) {
 		"at the end of 2026",
 		"<td>All years</td>",
 		"at your age each year (40 in 2026)",
+		"<th>Min AAW</th><th>Min PAW</th><th>Wealth ratio</th>",
+		`<td><a href="2025-metrics.html">2025</a></td>`,
+		"<td>2024</td>", // no page for 2024
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("HTML missing %q", want)
@@ -560,7 +683,7 @@ func TestRenderMetricsYearly(t *testing.T) {
 	if err := renderMetricsText(&buf, sampleYearlyReport()); err != nil {
 		t.Fatalf("renderMetricsText: %v", err)
 	}
-	for _, want := range []string{"Financial Metrics: 2024–2026", "Year ", "\n2025 ", "All Avg"} {
+	for _, want := range []string{"Financial metrics 2024–2026", "Year ", "\n2025 ", "All years", "Wealth ratio"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("text output missing %q:\n%s", want, buf.String())
 		}
@@ -598,3 +721,38 @@ func TestSavingsChartCutsOffOutliers(t *testing.T) {
 		t.Errorf("breaks %v, subtitle %q: want none", c.Breaks, c.Subtitle)
 	}
 }
+
+// TestRenderMetricsJSON verifies the JSON report: numbers rounded to cents,
+// null for figures that aren't defined, and the wealth ratio only where it
+// is meaningful (not for single months).
+func TestRenderMetricsJSON(t *testing.T) {
+	opts := metricsOptions{Year: 2026, FireFactor: 25, Age: 40, AgeYear: 2026}
+	rep := computeMetrics(opts, "$", metricsPeriods(false, 2026, 2026), dateSpan{}, sampleGet)
+	rep.Rows[1].HasSavings = false
+	var buf bytes.Buffer
+	if err := renderMetricsJSON(&buf, rep); err != nil {
+		t.Fatalf("renderMetricsJSON: %v", err)
+	}
+	var got metricsJSON
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, buf.String())
+	}
+	if got.Unit != "month" || len(got.Rows) != 12 || got.Rows[0].Period != "2026-01" || got.Total.Period != "2026" {
+		t.Fatalf("unit %q, %d rows, first %q, total %q", got.Unit, len(got.Rows), got.Rows[0].Period, got.Total.Period)
+	}
+	if got.Rows[0].DailySpending != 29.03 { // 900 / 31
+		t.Errorf("jan daily spending = %v, want 29.03", got.Rows[0].DailySpending)
+	}
+	if got.Rows[1].SavingsRate != nil || !strings.Contains(buf.String(), `"savings_rate_pct": null`) {
+		t.Errorf("feb savings rate = %v, want null", got.Rows[1].SavingsRate)
+	}
+	if got.Total.MinAAW == nil || *got.Total.MinAAW != round2(*got.Total.ExpectedNetWorth/2) {
+		t.Errorf("total min AAW = %v, want half of %v", got.Total.MinAAW, got.Total.ExpectedNetWorth)
+	}
+	if got.Rows[0].WealthRatio != nil || got.Total.WealthRatio == nil {
+		t.Errorf("wealth ratio: jan %v, total %v; want none for a month, one for the year",
+			got.Rows[0].WealthRatio, got.Total.WealthRatio)
+	}
+}
+
+func round2(v float64) float64 { return math.Round(v*100) / 100 }

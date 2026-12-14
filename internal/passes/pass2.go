@@ -105,7 +105,8 @@ func GeneratePass2Steps(ctx context.Context, cfg *config.Config) ([]runner.Step,
 // metricsStep runs hledger-build's own metrics command, per month of a year
 // (--year) or per year (--years). Every setting is passed explicitly, so that
 // changing one rebuilds the report, and so that the command gets them even
-// when --config names a file it cannot find on its own.
+// when --config names a file it cannot find on its own. That includes which
+// other pages exist, for the links between them.
 func metricsStep(cfg *config.Config, output string, deps []string, period ...string) runner.Step {
 	mc := cfg.Reports.Metrics
 	return runner.Step{
@@ -121,6 +122,8 @@ func metricsStep(cfg *config.Config, output string, deps []string, period ...str
 			"--cash-assets", mc.Accounts.CashAssets,
 			"--currency", mc.Currency,
 			"--age", strconv.Itoa(mc.Age),
+			"--link-years", fmt.Sprintf("%d-%d", cfg.FirstYear, cfg.CurrentYear),
+			"--link-dashboard=" + strconv.FormatBool(cfg.Reports.Year.Enabled),
 		}),
 		CaptureStdout: true,
 		Pass:          2,

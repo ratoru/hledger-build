@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"fmt"
 	"html/template"
@@ -70,6 +71,9 @@ func writeReportsIndex(cfg *config.Config, steps []runner.Step) error {
 		} {
 			known[prefix+c.file] = true
 			if l, ok := link(c.name, c.file, c.note); ok {
+				if strings.HasSuffix(c.file, "-unknown.journal") {
+					l.Note = cmp.Or(countTransactions(filepath.Join(reportsDir, c.file)), l.Note)
+				}
 				entry.Links = append(entry.Links, l)
 			}
 		}
@@ -100,4 +104,27 @@ func writeReportsIndex(cfg *config.Config, steps []runner.Step) error {
 	}
 	_, err = runner.WriteFileChanged(filepath.Join(reportsDir, "index.html"), buf.Bytes())
 	return err
+}
+
+// countTransactions describes how many transactions a journal printed by
+// 'hledger print' holds, eg "3 transactions" or "none": each starts with its
+// date, at the start of a line. It returns "" if it can't read the file.
+func countTransactions(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	n := 0
+	for line := range strings.Lines(string(data)) {
+		if line[0] >= '0' && line[0] <= '9' {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return "none"
+	case 1:
+		return "1 transaction"
+	}
+	return strconv.Itoa(n) + " transactions"
 }

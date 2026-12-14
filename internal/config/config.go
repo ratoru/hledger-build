@@ -141,7 +141,10 @@ func defaultReports() Reports {
 			{"incomestatement", "--yearly", "--cost", "--chart=net"},
 			{"holdings", "--chart"},
 		}},
-		Budget: BuiltinReport{Args: []string{"balance", "--budget", "--monthly", "--no-elide"}, Enabled: false},
+		Budget: BuiltinReport{
+			Args:    []string{"balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"},
+			Enabled: false,
+		},
 	}
 }
 
