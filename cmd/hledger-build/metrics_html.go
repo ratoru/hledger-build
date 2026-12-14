@@ -57,6 +57,7 @@ type svgChart struct {
 	BaselineY       float64
 	Line, Area      string   // net worth chart
 	Bars            []string // savings chart: one path per bar
+	Breaks          []string // savings chart: a break mark across each bar cut off at the axis's end
 	EndDot          *svgLabel
 	Label           *svgLabel
 }
@@ -198,19 +199,28 @@ func netWorthChart(rep metricsReport) svgChart {
 	return c
 }
 
+// savingsLimit bounds the savings rate axis. A period with little income can
+// have a rate of -2,000% (spending 21 times its take-home income), which
+// would flatten every other bar; such a bar is cut off at -100% instead, and
+// its value stays in the tooltip and the table.
+const savingsLimit = 100.0
+
 func savingsChart(rep metricsReport) svgChart {
+	clamp := func(v float64) float64 { return math.Max(-savingsLimit, math.Min(savingsLimit, v)) }
 	var vals []float64
+	cut := false
 	for _, m := range rep.Rows {
 		if m.HasSavings {
-			vals = append(vals, m.Savings)
+			vals = append(vals, clamp(m.Savings))
+			cut = cut || clamp(m.Savings) != m.Savings
 		}
 	}
 	scale := newScale(vals, func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" })
-	c := baseChart(
-		"Savings rate",
-		"Share of take-home income not spent, per "+cases(rep.Yearly, "year", "month"),
-		scale,
-	)
+	subtitle := "Share of take-home income not spent, per " + cases(rep.Yearly, "year", "month")
+	if cut {
+		subtitle += ". Bars past ±100% are cut off; the table has their values"
+	}
+	c := baseChart("Savings rate", subtitle, scale)
 	c.Slots = slots(rep, func(m periodMetrics) string {
 		if !m.HasSavings {
 			return "no take-home income"
@@ -228,17 +238,47 @@ func savingsChart(rep metricsReport) svgChart {
 			continue
 		}
 		lastIdx = i
-		c.Bars = append(c.Bars, barPath(c.Slots[i].X-width/2, width, scale.y(m.Savings), c.BaselineY))
+		x, y := c.Slots[i].X-width/2, scale.y(clamp(m.Savings))
+		if clamp(m.Savings) == m.Savings {
+			c.Bars = append(c.Bars, barPath(x, width, y, c.BaselineY))
+			continue
+		}
+		c.Bars = append(c.Bars, flatBarPath(x, width, y, c.BaselineY))
+		c.Breaks = append(c.Breaks, breakMark(x, width, y, c.BaselineY))
 	}
 	if lastIdx >= 0 {
 		m := rep.Rows[lastIdx]
-		y := scale.y(m.Savings) - 6 // above a positive bar's cap
-		if m.Savings < 0 {
+		y := scale.y(clamp(m.Savings)) - 6 // above a positive bar's cap
+		switch {
+		case m.Savings < -savingsLimit:
+			y = c.BaselineY - 6 // above the baseline: below the cut-off end is the axis
+		case m.Savings < 0:
 			y += 20 // below a negative bar's cap
 		}
 		c.Label = &svgLabel{X: c.Slots[lastIdx].X, Y: round1(y), Text: formatPercent(m.Savings)}
 	}
 	return c
+}
+
+// flatBarPath draws a bar from the baseline to y with a square end: the bar
+// is cut off there and goes on past the axis.
+func flatBarPath(x, w, y, baseline float64) string {
+	return fmt.Sprintf("M%s %s V%s H%s V%s Z", f1(x), f1(baseline), f1(y), f1(x+w), f1(baseline))
+}
+
+// breakMark draws two slanted strokes across a cut-off bar, near its end at
+// y, in the surface color: the usual sign of a broken axis.
+func breakMark(x, w, y, baseline float64) string {
+	d := 10.0 // from the end, towards the baseline
+	if y < baseline {
+		d = -d
+	}
+	var b strings.Builder
+	for _, off := range []float64{-2.5, 2.5} {
+		mid := y - d + off
+		fmt.Fprintf(&b, "M%s %s L%s %s ", f1(x-1), f1(mid+3), f1(x+w+1), f1(mid-3))
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func baseChart(title, subtitle string, s scale) svgChart {

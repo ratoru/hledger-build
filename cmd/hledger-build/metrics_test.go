@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -563,5 +564,37 @@ func TestRenderMetricsYearly(t *testing.T) {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("text output missing %q:\n%s", want, buf.String())
 		}
+	}
+}
+
+// TestSavingsChartCutsOffOutliers verifies that a savings rate far below
+// -100% (a year with almost no income) is cut off at -100%, so it doesn't
+// flatten the other bars, and that its value is still shown.
+func TestSavingsChartCutsOffOutliers(t *testing.T) {
+	rates := []float64{-2580, 12, -4, 31.4}
+	rep := metricsReport{Yearly: true}
+	for i, r := range rates {
+		y := strconv.Itoa(2023 + i)
+		rep.Rows = append(rep.Rows, periodMetrics{Label: y, Name: y, Tick: y, Savings: r, HasSavings: true})
+	}
+	c := savingsChart(rep)
+
+	if got := c.Ticks[0].Label; got != "-100%" {
+		t.Errorf("lowest tick = %s, want -100%%", got)
+	}
+	if len(c.Bars) != 4 || len(c.Breaks) != 1 {
+		t.Fatalf("got %d bars and %d break marks, want 4 and 1", len(c.Bars), len(c.Breaks))
+	}
+	if !strings.Contains(c.Subtitle, "cut off") {
+		t.Errorf("subtitle %q doesn't say a bar is cut off", c.Subtitle)
+	}
+	if want := "2023 · Savings rate -2580.0%"; c.Slots[0].Tip != want {
+		t.Errorf("tooltip = %q, want %q", c.Slots[0].Tip, want)
+	}
+
+	// Within ±100%, nothing is cut off.
+	rep.Rows[0].Savings = -50
+	if c := savingsChart(rep); len(c.Breaks) != 0 || strings.Contains(c.Subtitle, "cut off") {
+		t.Errorf("breaks %v, subtitle %q: want none", c.Breaks, c.Subtitle)
 	}
 }
