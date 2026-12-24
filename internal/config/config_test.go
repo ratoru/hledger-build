@@ -25,7 +25,8 @@ func writeFile(t *testing.T, path, content string) {
 // TestDefaults verifies that Load returns correct defaults with no config file.
 func TestDefaults(t *testing.T) {
 	dir := t.TempDir()
-	cfg, err := Load(filepath.Join(dir, "hledger-build.toml"))
+	t.Chdir(dir)
+	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -150,6 +151,52 @@ func TestUnknownKeys(t *testing.T) {
 	}
 }
 
+// TestMissingConfig: a config file named explicitly must exist.
+func TestMissingConfig(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "typo.toml")); err == nil {
+		t.Error("expected an error for a missing --config file")
+	}
+}
+
+// TestSourceSettings: source names keep their case, and settings for a source
+// that doesn't exist are an error.
+func TestSourceSettings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, FileName)
+	mkdirAll(t, filepath.Join(dir, "sources", "MyBank", "raw"))
+	writeFile(t, path, "[sources.MyBank]\nextra_deps = [\"lookup.csv\"]\n")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.Sources["MyBank"].ExtraDeps; len(got) != 1 || got[0] != "lookup.csv" {
+		t.Errorf("ExtraDeps = %v, want [lookup.csv]", got)
+	}
+
+	writeFile(t, path, "[sources.mybank]\nextra_deps = [\"lookup.csv\"]\n")
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "found: MyBank") {
+		t.Errorf("err = %v, want one listing the sources", err)
+	}
+}
+
+// TestListsReplaceDefaults: a configured list replaces the default one, even
+// a shorter or an empty one.
+func TestListsReplaceDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	writeFile(t, path, "[reports.metrics.accounts]\nexclude_expenses = []\nexclude_revenue = [\"revenue:x\"]\n")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	acc := cfg.Reports.Metrics.Accounts
+	if len(acc.ExcludeExpenses) != 0 || strings.Join(acc.ExcludeRevenue, ",") != "revenue:x" {
+		t.Errorf("Accounts = %+v", acc)
+	}
+	if acc.CashAssets != "assets:cash" || !cfg.Reports.Metrics.Enabled {
+		t.Errorf("settings not given should keep their defaults: %+v", cfg.Reports.Metrics)
+	}
+}
+
 // TestCustomReports verifies that custom reports are read, and that a
 // missing output or script is an error.
 func TestCustomReports(t *testing.T) {
@@ -197,7 +244,8 @@ func TestSourceDiscovery(t *testing.T) {
 	// Manual dir — should be skipped
 	mkdirAll(t, filepath.Join(dir, "sources", "_manual", "2023"))
 
-	cfg, err := Load(filepath.Join(dir, "hledger-build.toml"))
+	t.Chdir(dir)
+	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -235,7 +283,8 @@ func TestYearDiscovery(t *testing.T) {
 	mkdirAll(t, filepath.Join(dir, "sources", "prices", "2020"))
 	mkdirAll(t, filepath.Join(dir, "sources", "_manual", "2019"))
 
-	cfg, err := Load(filepath.Join(dir, "hledger-build.toml"))
+	t.Chdir(dir)
+	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -257,7 +306,8 @@ func TestYearOverride(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "hledger-build.toml"),
 		"first_year = 2021\ncurrent_year = 2022\n")
 
-	cfg, err := Load(filepath.Join(dir, "hledger-build.toml"))
+	t.Chdir(dir)
+	cfg, err := Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}

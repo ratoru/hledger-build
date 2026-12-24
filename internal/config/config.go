@@ -2,66 +2,67 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/go-viper/mapstructure/v2"
-	"github.com/spf13/viper"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // Directories holds configurable directory name overrides.
 type Directories struct {
-	Sources string `mapstructure:"sources"`
-	Reports string `mapstructure:"reports"`
-	Raw     string `mapstructure:"raw"`
-	Cleaned string `mapstructure:"cleaned"`
-	Journal string `mapstructure:"journal"`
-	Build   string `mapstructure:"build"`
-	Prices  string `mapstructure:"prices"`
-	Manual  string `mapstructure:"manual"`
+	Sources string `toml:"sources"`
+	Reports string `toml:"reports"`
+	Raw     string `toml:"raw"`
+	Cleaned string `toml:"cleaned"`
+	Journal string `toml:"journal"`
+	Build   string `toml:"build"`
+	Prices  string `toml:"prices"`
+	Manual  string `toml:"manual"`
 }
 
 // SourceOverride holds per-source settings.
 type SourceOverride struct {
 	// ExtraDeps are files (relative to the source directory) that a source's
 	// preprocess or convert script reads, so changing them reconverts it.
-	ExtraDeps []string `mapstructure:"extra_deps"`
+	ExtraDeps []string `toml:"extra_deps"`
 }
 
 // BuiltinReport describes a standard hledger report generated per year.
 type BuiltinReport struct {
-	Args    []string `mapstructure:"args"`
-	Enabled bool     `mapstructure:"enabled"`
+	Args    []string `toml:"args"`
+	Enabled bool     `toml:"enabled"`
 }
 
 // Dashboard describes an HTML report page rendered by a single
 // 'hledger run -O html' invocation. Each section is one hledger command line
 // (without the leading "hledger"); add --chart to a section to draw it.
 type Dashboard struct {
-	Enabled  bool       `mapstructure:"enabled"`
-	Sections [][]string `mapstructure:"sections"`
+	Enabled  bool       `toml:"enabled"`
+	Sections [][]string `toml:"sections"`
 }
 
 // MetricsAccounts holds account query strings used by the metrics report.
 type MetricsAccounts struct {
-	ExcludeExpenses []string `mapstructure:"exclude_expenses"`
-	ExcludeRevenue  []string `mapstructure:"exclude_revenue"`
-	CashAssets      string   `mapstructure:"cash_assets"`
+	ExcludeExpenses []string `toml:"exclude_expenses"`
+	ExcludeRevenue  []string `toml:"exclude_revenue"`
+	CashAssets      string   `toml:"cash_assets"`
 }
 
 // MetricsReport configures the built-in monthly financial metrics report.
 type MetricsReport struct {
-	Enabled    bool            `mapstructure:"enabled"`
-	FireFactor int             `mapstructure:"fire_factor"`
-	Age        int             `mapstructure:"age"`
-	Currency   string          `mapstructure:"currency"`
-	Accounts   MetricsAccounts `mapstructure:"accounts"`
+	Enabled    bool            `toml:"enabled"`
+	FireFactor int             `toml:"fire_factor"`
+	Age        int             `toml:"age"`
+	Currency   string          `toml:"currency"`
+	Accounts   MetricsAccounts `toml:"accounts"`
 }
 
 // CustomReport is a user-defined report: a command whose stdout becomes one
@@ -70,173 +71,141 @@ type MetricsReport struct {
 // generated journal, eg mortgage interest), the report is run before the
 // others, which read it.
 type CustomReport struct {
-	Name   string   `mapstructure:"name"`
-	Output string   `mapstructure:"output"` // under reports/, or project-root-relative with "./"
-	Script string   `mapstructure:"script"` // "hledger" means the configured hledger binary
-	Args   []string `mapstructure:"args"`
+	Name   string   `toml:"name"`
+	Output string   `toml:"output"` // under reports/, or project-root-relative with "./"
+	Script string   `toml:"script"` // "hledger" means the configured hledger binary
+	Args   []string `toml:"args"`
 }
 
 // Reports holds the built-in report configurations.
 type Reports struct {
 	// Plain-text journals, kept for reviewing changes with git diff.
-	Transactions BuiltinReport `mapstructure:"transactions"` // {year}-all.journal
-	Unknown      BuiltinReport `mapstructure:"unknown"`      // {year}-unknown.journal
+	Transactions BuiltinReport `toml:"transactions"` // {year}-all.journal
+	Unknown      BuiltinReport `toml:"unknown"`      // {year}-unknown.journal
 
 	// HTML dashboards with charts.
-	Year     Dashboard `mapstructure:"year"`     // {year}.html
-	Overview Dashboard `mapstructure:"overview"` // overview.html
+	Year     Dashboard `toml:"year"`     // {year}.html
+	Overview Dashboard `toml:"overview"` // overview.html
 
 	// Budget is appended as a section to the year dashboard when enabled.
-	Budget  BuiltinReport `mapstructure:"budget"`
-	Metrics MetricsReport `mapstructure:"metrics"` // {year}-metrics.html
+	Budget  BuiltinReport `toml:"budget"`
+	Metrics MetricsReport `toml:"metrics"` // {year}-metrics.html
 }
 
 // Config is the root configuration struct.
 type Config struct {
 	// Overrideable via config file or CLI flags
-	FirstYear     int    `mapstructure:"first_year"`
-	CurrentYear   int    `mapstructure:"current_year"`
-	HledgerBinary string `mapstructure:"hledger_binary"`
-	MainJournal   string `mapstructure:"main_journal"`
-	Jobs          int    `mapstructure:"jobs"`
+	FirstYear     int    `toml:"first_year"`
+	CurrentYear   int    `toml:"current_year"`
+	HledgerBinary string `toml:"hledger_binary"`
+	MainJournal   string `toml:"main_journal"`
+	Jobs          int    `toml:"jobs"`
 	// Checks are extra 'hledger check' names (eg ordereddates) or assert
 	// rules that 'hledger-build check' runs on top of --strict.
-	Checks []string `mapstructure:"checks"`
+	Checks []string `toml:"checks"`
 
 	// CLI-only flags (not stored in config file)
-	Force    bool `mapstructure:"-"`
-	DryRun   bool `mapstructure:"-"`
-	Verbose  bool `mapstructure:"-"`
-	Quiet    bool `mapstructure:"-"`
-	FailFast bool `mapstructure:"-"`
+	Force    bool `toml:"-"`
+	DryRun   bool `toml:"-"`
+	Verbose  bool `toml:"-"`
+	Quiet    bool `toml:"-"`
+	FailFast bool `toml:"-"`
 
-	Directories   Directories               `mapstructure:"directories"`
-	Sources       map[string]SourceOverride `mapstructure:"sources"`
-	Reports       Reports                   `mapstructure:"reports"`
-	CustomReports []CustomReport            `mapstructure:"custom_reports"`
+	Directories   Directories               `toml:"directories"`
+	Sources       map[string]SourceOverride `toml:"sources"`
+	Reports       Reports                   `toml:"reports"`
+	CustomReports []CustomReport            `toml:"custom_reports"`
 
 	// Computed at load time (not from config file)
-	ProjectRoot       string   `mapstructure:"-"`
-	DiscoveredSources []string `mapstructure:"-"`
-	SelfBinary        string   `mapstructure:"-"`
+	ProjectRoot       string   `toml:"-"`
+	DiscoveredSources []string `toml:"-"`
+	SelfBinary        string   `toml:"-"`
 }
 
-// defaultReports returns built-in report definitions with their default args.
+// defaultConfig returns the settings used when hledger-build.toml doesn't
+// give any.
 //
 //nolint:goconst // a table of hledger command lines reads best with literal flags
-func defaultReports() Reports {
-	return Reports{
-		Transactions: BuiltinReport{Args: []string{"print"}, Enabled: true},
-		Unknown:      BuiltinReport{Args: []string{"print", "unknown"}, Enabled: true},
-		Year: Dashboard{Enabled: true, Sections: [][]string{
-			{"incomestatement", "--monthly", "--row-total", "--cost", "--chart=net"},
-			{"balance", "type:X", "--depth", "2", "--sort-amount", "--cost", "--chart"},
-			{"balancesheet", "--monthly", "--market", "--infer-market-prices", "--chart=net"},
-			{"cashflow", "--monthly", "--chart=net"},
-			{"holdings", "--chart"},
-			{"transactions", "unknown"},
-		}},
-		Overview: Dashboard{Enabled: true, Sections: [][]string{
-			{"balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"},
-			{"incomestatement", "--yearly", "--cost", "--chart=net"},
-			{"holdings", "--chart"},
-		}},
-		Budget: BuiltinReport{
-			Args:    []string{"balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"},
-			Enabled: false,
+func defaultConfig() Config {
+	return Config{
+		HledgerBinary: "hledger",
+		MainJournal:   "main.journal",
+		Directories: Directories{
+			Sources: "sources",
+			Reports: "reports",
+			Raw:     "raw",
+			Cleaned: "cleaned",
+			Journal: "journal",
+			Build:   ".build",
+			Prices:  "prices",
+			Manual:  "_manual",
+		},
+		Reports: Reports{
+			Transactions: BuiltinReport{Args: []string{"print"}, Enabled: true},
+			Unknown:      BuiltinReport{Args: []string{"print", "unknown"}, Enabled: true},
+			Year: Dashboard{Enabled: true, Sections: [][]string{
+				{"incomestatement", "--monthly", "--row-total", "--cost", "--chart=net"},
+				{"balance", "type:X", "--depth", "2", "--sort-amount", "--cost", "--chart"},
+				{"balancesheet", "--monthly", "--market", "--infer-market-prices", "--chart=net"},
+				{"cashflow", "--monthly", "--chart=net"},
+				{"holdings", "--chart"},
+				{"transactions", "unknown"},
+			}},
+			Overview: Dashboard{Enabled: true, Sections: [][]string{
+				{"balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"},
+				{"incomestatement", "--yearly", "--cost", "--chart=net"},
+				{"holdings", "--chart"},
+			}},
+			Budget: BuiltinReport{
+				Args:    []string{"balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"},
+				Enabled: false,
+			},
+			Metrics: MetricsReport{
+				Enabled:    true,
+				FireFactor: 25,
+				Accounts: MetricsAccounts{
+					ExcludeExpenses: []string{"expenses:taxes"},
+					// type:G is hledger's Gain account type: capital gains.
+					ExcludeRevenue: []string{"revenue:gift", "type:G"},
+					CashAssets:     "assets:cash",
+				},
+			},
 		},
 	}
 }
 
-// Load reads configuration from path (or searches for hledger-build.toml in cwd
-// if path is empty), applies defaults, and discovers sources/years/rules.
+// FileName is the config file's name, in the project's root directory.
+const FileName = "hledger-build.toml"
+
+// Load reads the config file at path, or hledger-build.toml in the current
+// directory if path is empty, on top of the defaults, and discovers sources
+// and years. Only the default config file may be missing.
 func Load(path string) (*Config, error) {
-	v := viper.New()
-
-	// Set defaults
-	v.SetDefault("hledger_binary", "hledger")
-	v.SetDefault("main_journal", "main.journal")
-	v.SetDefault("jobs", 0)
-	v.SetDefault("directories.sources", "sources")
-	v.SetDefault("directories.reports", "reports")
-	v.SetDefault("directories.raw", "raw")
-	v.SetDefault("directories.cleaned", "cleaned")
-	v.SetDefault("directories.journal", "journal")
-	v.SetDefault("directories.build", ".build")
-	v.SetDefault("directories.prices", "prices")
-	v.SetDefault("directories.manual", "_manual")
-	// Reports are enabled by default; users must explicitly set enabled=false to disable.
-	v.SetDefault("reports.transactions.enabled", true)
-	v.SetDefault("reports.unknown.enabled", true)
-	v.SetDefault("reports.year.enabled", true)
-	v.SetDefault("reports.overview.enabled", true)
-	v.SetDefault("reports.budget.enabled", false)
-	v.SetDefault("reports.metrics.enabled", true)
-	v.SetDefault("reports.metrics.fire_factor", 25)
-	v.SetDefault("reports.metrics.accounts.exclude_expenses", []string{"expenses:taxes"})
-	// type:G excludes capital gains (hledger's Gain account type) from income.
-	v.SetDefault("reports.metrics.accounts.exclude_revenue", []string{"revenue:gift", "type:G"})
-	v.SetDefault("reports.metrics.accounts.cash_assets", "assets:cash")
-
-	var projectRoot string
-	if path != "" {
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			return nil, fmt.Errorf("resolving config path: %w", err)
-		}
-		projectRoot = filepath.Dir(abs)
-		v.SetConfigFile(abs)
-	} else {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil, fmt.Errorf("getting working directory: %w", err)
-		}
-		projectRoot = cwd
-		v.AddConfigPath(cwd)
-		v.SetConfigName("hledger-build")
-		v.SetConfigType("toml")
+	explicit := path != ""
+	if !explicit {
+		path = FileName
 	}
-
-	// Read config — missing file is OK (zero-config happy path)
-	if err := v.ReadInConfig(); err != nil {
-		var notFound viper.ConfigFileNotFoundError
-		if !errors.As(err, &notFound) && !os.IsNotExist(err) {
-			return nil, fmt.Errorf("reading config: %w", err)
-		}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolving config path: %w", err)
 	}
+	projectRoot := filepath.Dir(abs)
 
-	// Unknown keys are errors, so a typo doesn't silently do nothing.
-	var cfg Config
-	if err := v.Unmarshal(&cfg, func(dc *mapstructure.DecoderConfig) { dc.ErrorUnused = true }); err != nil {
-		msg := strings.ReplaceAll(err.Error(), "'config.Config' has invalid keys", "unknown settings")
-		msg = strings.ReplaceAll(msg, "has invalid keys", "has unknown settings")
-		return nil, fmt.Errorf("reading %s: %s", filepath.Base(v.ConfigFileUsed()), msg)
+	cfg := defaultConfig()
+	data, err := os.ReadFile(abs)
+	switch {
+	case err == nil:
+		if err := parseConfig(data, &cfg); err != nil {
+			return nil, fmt.Errorf("reading %s: %w", filepath.Base(abs), err)
+		}
+	case explicit || !os.IsNotExist(err):
+		return nil, fmt.Errorf("reading config: %w", err)
 	}
 	if err := validateCustomReports(cfg.CustomReports); err != nil {
 		return nil, err
 	}
 
 	cfg.ProjectRoot = projectRoot
-
-	// Apply default args for any report that doesn't have custom args.
-	// Only the Args field is updated so that an explicit enabled=false in the
-	// config is never silently overwritten.
-	defaults := defaultReports()
-	if len(cfg.Reports.Transactions.Args) == 0 {
-		cfg.Reports.Transactions.Args = defaults.Transactions.Args
-	}
-	if len(cfg.Reports.Unknown.Args) == 0 {
-		cfg.Reports.Unknown.Args = defaults.Unknown.Args
-	}
-	if len(cfg.Reports.Budget.Args) == 0 {
-		cfg.Reports.Budget.Args = defaults.Budget.Args
-	}
-	if len(cfg.Reports.Year.Sections) == 0 {
-		cfg.Reports.Year.Sections = defaults.Year.Sections
-	}
-	if len(cfg.Reports.Overview.Sections) == 0 {
-		cfg.Reports.Overview.Sections = defaults.Overview.Sections
-	}
 
 	// Resolve jobs default
 	if cfg.Jobs <= 0 {
@@ -249,6 +218,16 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("discovering sources: %w", err)
 	}
 	cfg.DiscoveredSources = sources
+	for name := range cfg.Sources {
+		if !slices.Contains(sources, name) {
+			return nil, fmt.Errorf(
+				"%s has settings for source %q, which doesn't exist (names are case sensitive); found: %s",
+				filepath.Base(abs),
+				name,
+				strings.Join(sources, ", "),
+			)
+		}
+	}
 
 	// Discover year range if not set in config
 	if cfg.FirstYear == 0 || cfg.CurrentYear == 0 {
@@ -265,6 +244,42 @@ func Load(path string) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+// parseConfig reads TOML settings into cfg, which holds the defaults. Unknown
+// settings are errors, so a typo doesn't silently do nothing. An empty args or
+// sections list means the default one.
+func parseConfig(data []byte, cfg *Config) error {
+	dec := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields()
+	if err := dec.Decode(cfg); err != nil {
+		if strict, ok := errors.AsType[*toml.StrictMissingError](err); ok {
+			return fmt.Errorf("unknown settings:\n%s", strict.String())
+		}
+		if decode, ok := errors.AsType[*toml.DecodeError](err); ok {
+			return fmt.Errorf("%w\n%s", err, decode.String())
+		}
+		return err
+	}
+
+	defaults := defaultConfig().Reports
+	for _, r := range []struct{ got, def *BuiltinReport }{
+		{&cfg.Reports.Transactions, &defaults.Transactions},
+		{&cfg.Reports.Unknown, &defaults.Unknown},
+		{&cfg.Reports.Budget, &defaults.Budget},
+	} {
+		if len(r.got.Args) == 0 {
+			r.got.Args = r.def.Args
+		}
+	}
+	for _, d := range []struct{ got, def *Dashboard }{
+		{&cfg.Reports.Year, &defaults.Year},
+		{&cfg.Reports.Overview, &defaults.Overview},
+	} {
+		if len(d.got.Sections) == 0 {
+			d.got.Sections = d.def.Sections
+		}
+	}
+	return nil
 }
 
 // validateCustomReports checks that each custom report names its output and
