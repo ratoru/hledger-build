@@ -62,7 +62,7 @@ hledger-build.toml, so the output matches the reports.`,
 		"revenue account queries to exclude from daily avg, comma-separated (default: accounts.exclude_revenue, revenue:gift,type:G)",
 	)
 	f.StringVar(&opts.CashAssets, "cash-assets", "",
-		"liquid cash account for cash runway (default: accounts.cash_assets, assets:cash)")
+		"account query for cash runway (default: accounts.cash_assets, type:C)")
 	f.StringVar(
 		&opts.Currency,
 		"currency",

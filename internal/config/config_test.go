@@ -79,9 +79,9 @@ func TestDefaults(t *testing.T) {
 		got[0] != "revenue:gift" || got[1] != "type:G" {
 		t.Errorf("Reports.Metrics.Accounts.ExcludeRevenue = %v, want [revenue:gift type:G]", got)
 	}
-	if cfg.Reports.Metrics.Accounts.CashAssets != "assets:cash" {
+	if cfg.Reports.Metrics.Accounts.CashAssets != "type:C" {
 		t.Errorf("Reports.Metrics.Accounts.CashAssets = %q, want %q",
-			cfg.Reports.Metrics.Accounts.CashAssets, "assets:cash")
+			cfg.Reports.Metrics.Accounts.CashAssets, "type:C")
 	}
 }
 
@@ -192,7 +192,7 @@ func TestListsReplaceDefaults(t *testing.T) {
 	if len(acc.ExcludeExpenses) != 0 || strings.Join(acc.ExcludeRevenue, ",") != "revenue:x" {
 		t.Errorf("Accounts = %+v", acc)
 	}
-	if acc.CashAssets != "assets:cash" || !cfg.Reports.Metrics.Enabled {
+	if acc.CashAssets != "type:C" || !cfg.Reports.Metrics.Enabled {
 		t.Errorf("settings not given should keep their defaults: %+v", cfg.Reports.Metrics)
 	}
 }

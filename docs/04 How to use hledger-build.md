@@ -338,7 +338,7 @@ Open **`reports/index.html`** in your browser: it links everything below.
 | ------------------------ | --------------------------------------------------------------------------------- |
 | `index.html`             | Links to all reports                                                              |
 | `{year}.html`            | Year dashboard: income statement, spending, balance sheet, cash flow, holdings... |
-| `overview.html`          | All years: net worth and income per year, holdings                                |
+| `overview.html`          | All years: net worth per quarter, income and spending per year, holdings          |
 | `metrics.html`           | Personal finance metrics per year, across all years (see below)                   |
 | `{year}-metrics.html`    | Personal finance metrics per month of the year (see below)                        |
 | `{year}-all.journal`     | All transactions of the year (`hledger print`)                                    |
@@ -360,6 +360,11 @@ A few defaults are worth knowing about:
   latest purchase or sale price.
 - `--chart=net` draws the net line: savings in the income statement, net worth
   in the balance sheet.
+- The spending charts use `--depth 2` to group accounts by category, eg
+  `expenses:food`. The income statement lists every subaccount in its table; its
+  chart shows the largest few and combines the rest into "other".
+- The spending charts leave out `expenses:taxes`, as the metrics do: income taxes
+  would dwarf everything else.
 - On a year dashboard, holdings shows gains made during that year. Add `-H` to
   the section to see gains since each purchase instead.
 
@@ -380,7 +385,7 @@ compute personal finance numbers, with charts of net worth and savings rate:
 | Net worth      | Assets minus liabilities at the end of the period, and its change            |
 | Savings rate   | `(take-home income − spending) / take-home income`                           |
 | Uncategorized  | Share of expense amounts, charges and refunds alike, still in `unknown` accounts: they may be transfers or refunds rather than spending. Spending only: uncategorized income isn't counted |
-| Cash runway    | Liquid cash ÷ daily spending                                                 |
+| Cash runway    | Liquid cash ÷ daily spending. Counts accounts of type Cash (`type:C`), such as checking and savings; set `cash_assets` to change that |
 | Asset runway   | Total assets ÷ daily spending                                                |
 | FIRE number    | Annual spending × FIRE multiplier (default 25 = 4% rule)                     |
 | Min AAW / PAW  | Net worth from which you're an Average/Prodigious Accumulator of Wealth: half / twice the expected net worth, age × annual income ÷ 10 (requires `age`) |
@@ -455,7 +460,8 @@ Everything is optional.
 # enabled  = true
 # sections = [
 #   ["incomestatement", "--monthly", "--row-total", "--cost", "--chart=net"],
-#   ["balance", "type:X", "--depth", "2", "--sort-amount", "--cost", "--chart"],
+#   ["balance", "type:X", "not:expenses:taxes", "--monthly", "--row-total", "--depth", "2", "--sort-amount", "--cost", "--chart"],
+#   ["balance", "type:X", "not:expenses:taxes", "--depth", "2", "--sort-amount", "--cost", "--chart"],
 #   ["balancesheet", "--monthly", "--market", "--infer-market-prices", "--chart=net"],
 #   ["cashflow", "--monthly", "--chart=net"],
 #   ["holdings", "--chart"],
@@ -465,8 +471,9 @@ Everything is optional.
 # [reports.overview]
 # enabled  = true
 # sections = [
-#   ["balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"],
+#   ["balancesheet", "--quarterly", "--market", "--infer-market-prices", "--chart=net"],
 #   ["incomestatement", "--yearly", "--cost", "--chart=net"],
+#   ["balance", "type:X", "not:expenses:taxes", "--yearly", "--depth", "2", "--sort-amount", "--cost", "--chart"],
 #   ["holdings", "--chart"],
 # ]
 
@@ -482,7 +489,7 @@ Everything is optional.
 # ── Budget (a section at the end of the year dashboard) ─────────────────────
 # [reports.budget]
 # enabled = false                        # opt-in
-# args    = ["balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"]
+# args    = ["balance", "--budget", "--no-elide", "--cost", "type:X"]
 
 # ── Metrics report ────────────────────────────────────────────────────────────
 # [reports.metrics]
@@ -494,7 +501,7 @@ Everything is optional.
 # [reports.metrics.accounts]
 # exclude_expenses = ["expenses:taxes"]           # pay deductions, excluded from daily avg
 # exclude_revenue  = ["revenue:gift", "type:G"]   # windfalls and capital gains
-# cash_assets      = "assets:cash"                # liquid cash account for cash runway
+# cash_assets      = "type:C"                     # accounts to count for cash runway
 ```
 
 All hledger commands are run with `-n`, so a `hledger.conf` file can't change

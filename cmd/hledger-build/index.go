@@ -57,7 +57,7 @@ func writeReportsIndex(cfg *config.Config, steps []runner.Step) error {
 	var page indexPage
 	known := map[string]bool{}
 	for _, c := range []struct{ name, file, note string }{
-		{"Overview", "overview.html", "net worth, income, holdings"},
+		{"Overview", "overview.html", "net worth, income, spending, holdings"},
 		{"Metrics", "metrics.html", "savings rate, net worth, runway per year"},
 	} {
 		known[prefix+c.file] = true

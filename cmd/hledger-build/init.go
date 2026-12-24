@@ -52,7 +52,8 @@ const defaultToml = `# hledger-build.toml
 # enabled  = true
 # sections = [
 #   ["incomestatement", "--monthly", "--row-total", "--cost", "--chart=net"],
-#   ["balance", "type:X", "--depth", "2", "--sort-amount", "--cost", "--chart"],
+#   ["balance", "type:X", "not:expenses:taxes", "--monthly", "--row-total", "--depth", "2", "--sort-amount", "--cost", "--chart"],
+#   ["balance", "type:X", "not:expenses:taxes", "--depth", "2", "--sort-amount", "--cost", "--chart"],
 #   ["balancesheet", "--monthly", "--market", "--infer-market-prices", "--chart=net"],
 #   ["cashflow", "--monthly", "--chart=net"],
 #   ["holdings", "--chart"],
@@ -62,8 +63,9 @@ const defaultToml = `# hledger-build.toml
 # [reports.overview]           # overview.html, across all years
 # enabled  = true
 # sections = [
-#   ["balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"],
+#   ["balancesheet", "--quarterly", "--market", "--infer-market-prices", "--chart=net"],
 #   ["incomestatement", "--yearly", "--cost", "--chart=net"],
+#   ["balance", "type:X", "not:expenses:taxes", "--yearly", "--depth", "2", "--sort-amount", "--cost", "--chart"],
 #   ["holdings", "--chart"],
 # ]
 # A section can be any hledger report, eg investment returns (IRR and TWR) for
@@ -80,7 +82,7 @@ const defaultToml = `# hledger-build.toml
 # periodic transaction rules ("~ monthly ...") in your _manual journals.
 # [reports.budget]
 # enabled = false
-# args    = ["balance", "--budget", "--monthly", "--no-elide", "--cost", "type:X"]
+# args    = ["balance", "--budget", "--no-elide", "--cost", "type:X"]
 #
 # Financial metrics, per year (metrics.html) and per month ({year}-metrics.html):
 # daily spending, savings rate, net worth, runway, FIRE number. Set your age
@@ -93,7 +95,7 @@ const defaultToml = `# hledger-build.toml
 # [reports.metrics.accounts]
 # exclude_expenses = ["expenses:taxes"]           # pay deductions, excluded from daily avg
 # exclude_revenue  = ["revenue:gift", "type:G"]   # windfalls and capital gains
-# cash_assets      = "assets:cash"                # liquid account for cash runway
+# cash_assets      = "type:C"                     # accounts to count for cash runway
 
 # --- Custom Reports ---
 # A custom report runs a command and saves its output in reports/ (or, with

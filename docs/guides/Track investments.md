@@ -97,8 +97,9 @@ defaults you want to keep:
 ```toml
 [reports.overview]
 sections = [
-  ["balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"],
+  ["balancesheet", "--quarterly", "--market", "--infer-market-prices", "--chart=net"],
   ["incomestatement", "--yearly", "--cost", "--chart=net"],
+  ["balance", "type:X", "not:expenses:taxes", "--yearly", "--depth", "2", "--sort-amount", "--cost", "--chart"],
   ["holdings", "--chart"],
   ["roi", "--investment", "acct:assets:pension", "--pnl", "acct:equity:unrealized_pnl", "-Y"],
 ]

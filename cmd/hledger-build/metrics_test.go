@@ -536,7 +536,7 @@ func TestMetricsConfigDefaults(t *testing.T) {
 		FireFactor:      25,
 		ExcludeExpenses: []string{"expenses:taxes"},
 		ExcludeRevenue:  []string{"revenue:gift", "type:G"},
-		CashAssets:      "assets:cash",
+		CashAssets:      "type:C",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)

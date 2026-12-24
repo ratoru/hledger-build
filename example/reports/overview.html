@@ -15,9 +15,9 @@ details.hledger-run svg{max-width:100%;height:auto}
 <p class="hledger-run-show">Show:<a href="#" data-level="0">Titles</a><a href="#" data-level="1" class="current">Charts</a><a href="#" data-level="2">All</a></p>
 <script>document.querySelectorAll('.hledger-run-show a').forEach(a => a.onclick = e => { e.preventDefault(); const level = +a.dataset.level, details = document.querySelectorAll('details.hledger-details'); if (level < 2) details.forEach(d => d.open = false); void document.body.offsetHeight; document.querySelectorAll('details.hledger-run').forEach(d => d.open = level > 0); if (level > 1) details.forEach(d => d.open = true); document.querySelectorAll('.hledger-run-show a').forEach(b => b.classList.toggle('current', b === a)); });</script>
 <h2>All years</h2>
-<details class="hledger-run" open=""><summary>hledger balancesheet --yearly --market --infer-market-prices --chart=net</summary><div>
-<svg xmlns="http://www.w3.org/2000/svg" class="hledger-chart" width="880" height="394" viewBox="0 0 880 394" role="img" aria-label="Yearly Balance Sheet 2025-12-31..2026-12-31, valued at period ends">
-<title>Yearly Balance Sheet 2025-12-31..2026-12-31, valued at period ends</title>
+<details class="hledger-run" open=""><summary>hledger balancesheet --quarterly --market --infer-market-prices --chart=net</summary><div>
+<svg xmlns="http://www.w3.org/2000/svg" class="hledger-chart" width="880" height="394" viewBox="0 0 880 394" role="img" aria-label="Quarterly Balance Sheet 2025-03-31..2026-12-31, valued at period ends">
+<title>Quarterly Balance Sheet 2025-03-31..2026-12-31, valued at period ends</title>
 <style>.hledger-chart{max-width:100%;height:auto;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px}
 .hledger-chart .title{font-size:17px;font-weight:600}
 .hledger-chart .heading{font-size:15px;font-weight:600}
@@ -160,14 +160,14 @@ details.hledger-run svg{max-width:100%;height:auto}
 .hledger-chart .vlabel.loss{fill:#e34948}
 </style>
 <rect class="bg" width="100%" height="100%" />
-<text class="title" x="16" y="33">Yearly Balance Sheet 2025-12-31..2026-12-31, valued at period ends</text>
+<text class="title" x="16" y="33">Quarterly Balance Sheet 2025-03-31..2026-12-31, valued at period ends</text>
 <rect x="16" y="58" width="12" height="12" rx="3" class="fill ta3" />
 <text class="label" x="36" y="69">assets:cash</text>
-<rect x="133.1" y="58" width="12" height="12" rx="3" class="fill ta1" />
+<rect x="133.1" y="58" width="12" height="12" rx="3" class="fill ta0" />
 <text class="label" x="153.1" y="69">assets:mybank:checking</text>
 <rect x="333.4" y="58" width="12" height="12" rx="3" class="fill ta2" />
 <text class="label" x="353.4" y="69">assets:brokerage</text>
-<rect x="482.6" y="58" width="12" height="12" rx="3" class="fill ta0" />
+<rect x="482.6" y="58" width="12" height="12" rx="3" class="fill ta1" />
 <text class="label" x="502.6" y="69">assets:pension:vanguard</text>
 <line class="line total" x1="683" x2="695" y1="64" y2="64" />
 <text class="label total" x="703" y="69">Net</text>
@@ -181,62 +181,230 @@ details.hledger-run svg{max-width:100%;height:auto}
 <text class="tick" x="66.5" y="162" text-anchor="end">6,000</text>
 <line class="grid" x1="74.5" x2="864" y1="92" y2="92" />
 <text class="tick" x="66.5" y="97" text-anchor="end">$8,000</text>
-<text class="tick" x="271.9" y="373" text-anchor="middle">2025-12-31</text>
-<text class="tick" x="666.6" y="373" text-anchor="middle">2026-12-31</text>
+<text class="tick" x="123.8" y="373" text-anchor="middle">2025-03-31</text>
+<text class="tick" x="222.5" y="373" text-anchor="middle">2025-06-30</text>
+<text class="tick" x="321.2" y="373" text-anchor="middle">2025-09-30</text>
+<text class="tick" x="419.9" y="373" text-anchor="middle">2025-12-31</text>
+<text class="tick" x="518.6" y="373" text-anchor="middle">2026-03-31</text>
+<text class="tick" x="617.3" y="373" text-anchor="middle">2026-06-30</text>
+<text class="tick" x="716" y="373" text-anchor="middle">2026-09-30</text>
+<text class="tick" x="814.7" y="373" text-anchor="middle">2026-12-31</text>
 <defs>
-<clipPath id="hledger-chart-clip-2-barv_243.9_352_-143.1">
-<path d="M 243.9 352 V 211.9 Q 243.9 208.9 246.9 208.9 H 296.9 Q 299.9 208.9 299.9 211.9 V 352 Z" />
+<clipPath id="hledger-chart-clip-2-barv_95.8_352_-136.9">
+<path d="M 95.8 352 V 218.1 Q 95.8 215.1 98.8 215.1 H 148.8 Q 151.8 215.1 151.8 218.1 V 352 Z" />
 </clipPath>
 </defs>
-<g clip-path="url(#hledger-chart-clip-2-barv_243.9_352_-143.1)">
+<g clip-path="url(#hledger-chart-clip-2-barv_95.8_352_-136.9)">
+<g>
+<title>2025-03-31 · assets:cash · $200.00</title>
+<path class="fill ta3" d="M 95.8 352 V 345.5 Q 95.8 345.5 95.8 345.5 H 151.8 Q 151.8 345.5 151.8 345.5 V 352 Z" />
+</g>
+<g>
+<title>2025-03-31 · assets:mybank:checking · $2,981.58</title>
+<path class="fill ta0" d="M 95.8 343.5 V 248.6 Q 95.8 248.6 95.8 248.6 H 151.8 Q 151.8 248.6 151.8 248.6 V 343.5 Z" />
+</g>
+<g>
+<title>2025-03-31 · assets:brokerage · $530.00</title>
+<path class="fill ta2" d="M 95.8 246.6 V 231.4 Q 95.8 231.4 95.8 231.4 H 151.8 Q 151.8 231.4 151.8 231.4 V 246.6 Z" />
+</g>
+<g>
+<title>2025-03-31 · assets:pension:vanguard · $500.00</title>
+<path class="fill ta1" d="M 95.8 229.4 V 215.1 Q 95.8 215.1 95.8 215.1 H 151.8 Q 151.8 215.1 151.8 215.1 V 229.4 Z" />
+</g>
+</g>
+<defs>
+<clipPath id="hledger-chart-clip-2-barv_194.5_352_-138.5">
+<path d="M 194.5 352 V 216.5 Q 194.5 213.5 197.5 213.5 H 247.5 Q 250.5 213.5 250.5 216.5 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-2-barv_194.5_352_-138.5)">
+<g>
+<title>2025-06-30 · assets:cash · $200.00</title>
+<path class="fill ta3" d="M 194.5 352 V 345.5 Q 194.5 345.5 194.5 345.5 H 250.5 Q 250.5 345.5 250.5 345.5 V 352 Z" />
+</g>
+<g>
+<title>2025-06-30 · assets:mybank:checking · $2,481.58</title>
+<path class="fill ta0" d="M 194.5 343.5 V 264.8 Q 194.5 264.8 194.5 264.8 H 250.5 Q 250.5 264.8 250.5 264.8 V 343.5 Z" />
+</g>
+<g>
+<title>2025-06-30 · assets:brokerage · $580.00</title>
+<path class="fill ta2" d="M 194.5 262.8 V 246 Q 194.5 246 194.5 246 H 250.5 Q 250.5 246 250.5 246 V 262.8 Z" />
+</g>
+<g>
+<title>2025-06-30 · assets:pension:vanguard · $1,000.00</title>
+<path class="fill ta1" d="M 194.5 244 V 213.5 Q 194.5 213.5 194.5 213.5 H 250.5 Q 250.5 213.5 250.5 213.5 V 244 Z" />
+</g>
+</g>
+<defs>
+<clipPath id="hledger-chart-clip-2-barv_293.2_352_-139.3">
+<path d="M 293.2 352 V 215.7 Q 293.2 212.7 296.2 212.7 H 346.2 Q 349.2 212.7 349.2 215.7 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-2-barv_293.2_352_-139.3)">
+<g>
+<title>2025-09-30 · assets:cash · $200.00</title>
+<path class="fill ta3" d="M 293.2 352 V 345.5 Q 293.2 345.5 293.2 345.5 H 349.2 Q 349.2 345.5 349.2 345.5 V 352 Z" />
+</g>
+<g>
+<title>2025-09-30 · assets:mybank:checking · $1,686.58</title>
+<path class="fill ta0" d="M 293.2 343.5 V 290.7 Q 293.2 290.7 293.2 290.7 H 349.2 Q 349.2 290.7 349.2 290.7 V 343.5 Z" />
+</g>
+<g>
+<title>2025-09-30 · assets:brokerage · $900.00</title>
+<path class="fill ta2" d="M 293.2 288.7 V 261.4 Q 293.2 261.4 293.2 261.4 H 349.2 Q 349.2 261.4 349.2 261.4 V 288.7 Z" />
+</g>
+<g>
+<title>2025-09-30 · assets:pension:vanguard · $1,500.00</title>
+<path class="fill ta1" d="M 293.2 259.4 V 212.7 Q 293.2 212.7 293.2 212.7 H 349.2 Q 349.2 212.7 349.2 212.7 V 259.4 Z" />
+</g>
+</g>
+<defs>
+<clipPath id="hledger-chart-clip-2-barv_391.9_352_-143.1">
+<path d="M 391.9 352 V 211.9 Q 391.9 208.9 394.9 208.9 H 444.9 Q 447.9 208.9 447.9 211.9 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-2-barv_391.9_352_-143.1)">
 <g>
 <title>2025-12-31 · assets:cash · $200.00</title>
-<path class="fill ta3" d="M 243.9 352 V 345.5 Q 243.9 345.5 243.9 345.5 H 299.9 Q 299.9 345.5 299.9 345.5 V 352 Z" />
+<path class="fill ta3" d="M 391.9 352 V 345.5 Q 391.9 345.5 391.9 345.5 H 447.9 Q 447.9 345.5 447.9 345.5 V 352 Z" />
 </g>
 <g>
 <title>2025-12-31 · assets:mybank:checking · $1,186.58</title>
-<path class="fill ta1" d="M 243.9 343.5 V 306.9 Q 243.9 306.9 243.9 306.9 H 299.9 Q 299.9 306.9 299.9 306.9 V 343.5 Z" />
+<path class="fill ta0" d="M 391.9 343.5 V 306.9 Q 391.9 306.9 391.9 306.9 H 447.9 Q 447.9 306.9 447.9 306.9 V 343.5 Z" />
 </g>
 <g>
 <title>2025-12-31 · assets:brokerage · $930.00</title>
-<path class="fill ta2" d="M 243.9 304.9 V 276.7 Q 243.9 276.7 243.9 276.7 H 299.9 Q 299.9 276.7 299.9 276.7 V 304.9 Z" />
+<path class="fill ta2" d="M 391.9 304.9 V 276.7 Q 391.9 276.7 391.9 276.7 H 447.9 Q 447.9 276.7 447.9 276.7 V 304.9 Z" />
 </g>
 <g>
 <title>2025-12-31 · assets:pension:vanguard · $2,087.50</title>
-<path class="fill ta0" d="M 243.9 274.7 V 208.9 Q 243.9 208.9 243.9 208.9 H 299.9 Q 299.9 208.9 299.9 208.9 V 274.7 Z" />
+<path class="fill ta1" d="M 391.9 274.7 V 208.9 Q 391.9 208.9 391.9 208.9 H 447.9 Q 447.9 208.9 447.9 208.9 V 274.7 Z" />
 </g>
 </g>
 <defs>
-<clipPath id="hledger-chart-clip-2-barv_638.6_352_-249.6">
-<path d="M 638.6 352 V 105.4 Q 638.6 102.4 641.6 102.4 H 691.6 Q 694.6 102.4 694.6 105.4 V 352 Z" />
+<clipPath id="hledger-chart-clip-2-barv_490.6_352_-244.3">
+<path d="M 490.6 352 V 110.7 Q 490.6 107.7 493.6 107.7 H 543.6 Q 546.6 107.7 546.6 110.7 V 352 Z" />
 </clipPath>
 </defs>
-<g clip-path="url(#hledger-chart-clip-2-barv_638.6_352_-249.6)">
+<g clip-path="url(#hledger-chart-clip-2-barv_490.6_352_-244.3)">
+<g>
+<title>2026-03-31 · assets:cash · $200.00</title>
+<path class="fill ta3" d="M 490.6 352 V 345.5 Q 490.6 345.5 490.6 345.5 H 546.6 Q 546.6 345.5 546.6 345.5 V 352 Z" />
+</g>
+<g>
+<title>2026-03-31 · assets:mybank:checking · $3,814.17</title>
+<path class="fill ta0" d="M 490.6 343.5 V 221.5 Q 490.6 221.5 490.6 221.5 H 546.6 Q 546.6 221.5 546.6 221.5 V 343.5 Z" />
+</g>
+<g>
+<title>2026-03-31 · assets:brokerage · $915.00</title>
+<path class="fill ta2" d="M 490.6 219.5 V 191.8 Q 490.6 191.8 490.6 191.8 H 546.6 Q 546.6 191.8 546.6 191.8 V 219.5 Z" />
+</g>
+<g>
+<title>2026-03-31 · assets:pension:vanguard · $2,587.50</title>
+<path class="fill ta1" d="M 490.6 189.8 V 107.7 Q 490.6 107.7 490.6 107.7 H 546.6 Q 546.6 107.7 546.6 107.7 V 189.8 Z" />
+</g>
+</g>
+<defs>
+<clipPath id="hledger-chart-clip-2-barv_589.3_352_-245.8">
+<path d="M 589.3 352 V 109.2 Q 589.3 106.2 592.3 106.2 H 642.3 Q 645.3 106.2 645.3 109.2 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-2-barv_589.3_352_-245.8)">
+<g>
+<title>2026-06-30 · assets:cash · $200.00</title>
+<path class="fill ta3" d="M 589.3 352 V 345.5 Q 589.3 345.5 589.3 345.5 H 645.3 Q 645.3 345.5 645.3 345.5 V 352 Z" />
+</g>
+<g>
+<title>2026-06-30 · assets:mybank:checking · $3,954.17</title>
+<path class="fill ta0" d="M 589.3 343.5 V 217 Q 589.3 217 589.3 217 H 645.3 Q 645.3 217 645.3 217 V 343.5 Z" />
+</g>
+<g>
+<title>2026-06-30 · assets:brokerage · $320.00</title>
+<path class="fill ta2" d="M 589.3 215 V 206.6 Q 589.3 206.6 589.3 206.6 H 645.3 Q 645.3 206.6 645.3 206.6 V 215 Z" />
+</g>
+<g>
+<title>2026-06-30 · assets:pension:vanguard · $3,087.50</title>
+<path class="fill ta1" d="M 589.3 204.6 V 106.2 Q 589.3 106.2 589.3 106.2 H 645.3 Q 645.3 106.2 645.3 106.2 V 204.6 Z" />
+</g>
+</g>
+<defs>
+<clipPath id="hledger-chart-clip-2-barv_688_352_-246.2">
+<path d="M 688 352 V 108.8 Q 688 105.8 691 105.8 H 741 Q 744 105.8 744 108.8 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-2-barv_688_352_-246.2)">
+<g>
+<title>2026-09-30 · assets:cash · $200.00</title>
+<path class="fill ta3" d="M 688 352 V 345.5 Q 688 345.5 688 345.5 H 744 Q 744 345.5 744 345.5 V 352 Z" />
+</g>
+<g>
+<title>2026-09-30 · assets:mybank:checking · $3,454.17</title>
+<path class="fill ta0" d="M 688 343.5 V 233.2 Q 688 233.2 688 233.2 H 744 Q 744 233.2 744 233.2 V 343.5 Z" />
+</g>
+<g>
+<title>2026-09-30 · assets:brokerage · $335.00</title>
+<path class="fill ta2" d="M 688 231.2 V 222.4 Q 688 222.4 688 222.4 H 744 Q 744 222.4 744 222.4 V 231.2 Z" />
+</g>
+<g>
+<title>2026-09-30 · assets:pension:vanguard · $3,587.50</title>
+<path class="fill ta1" d="M 688 220.4 V 105.8 Q 688 105.8 688 105.8 H 744 Q 744 105.8 744 105.8 V 220.4 Z" />
+</g>
+</g>
+<defs>
+<clipPath id="hledger-chart-clip-2-barv_786.7_352_-249.6">
+<path d="M 786.7 352 V 105.4 Q 786.7 102.4 789.7 102.4 H 839.7 Q 842.7 102.4 842.7 105.4 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-2-barv_786.7_352_-249.6)">
 <g>
 <title>2026-12-31 · assets:cash · $200.00</title>
-<path class="fill ta3" d="M 638.6 352 V 345.5 Q 638.6 345.5 638.6 345.5 H 694.6 Q 694.6 345.5 694.6 345.5 V 352 Z" />
+<path class="fill ta3" d="M 786.7 352 V 345.5 Q 786.7 345.5 786.7 345.5 H 842.7 Q 842.7 345.5 842.7 345.5 V 352 Z" />
 </g>
 <g>
 <title>2026-12-31 · assets:mybank:checking · $2,954.17</title>
-<path class="fill ta1" d="M 638.6 343.5 V 249.5 Q 638.6 249.5 638.6 249.5 H 694.6 Q 694.6 249.5 694.6 249.5 V 343.5 Z" />
+<path class="fill ta0" d="M 786.7 343.5 V 249.5 Q 786.7 249.5 786.7 249.5 H 842.7 Q 842.7 249.5 842.7 249.5 V 343.5 Z" />
 </g>
 <g>
 <title>2026-12-31 · assets:brokerage · $340.00</title>
-<path class="fill ta2" d="M 638.6 247.5 V 238.4 Q 638.6 238.4 638.6 238.4 H 694.6 Q 694.6 238.4 694.6 238.4 V 247.5 Z" />
+<path class="fill ta2" d="M 786.7 247.5 V 238.4 Q 786.7 238.4 786.7 238.4 H 842.7 Q 842.7 238.4 842.7 238.4 V 247.5 Z" />
 </g>
 <g>
 <title>2026-12-31 · assets:pension:vanguard · $4,186.50</title>
-<path class="fill ta0" d="M 638.6 236.4 V 102.4 Q 638.6 102.4 638.6 102.4 H 694.6 Q 694.6 102.4 694.6 102.4 V 236.4 Z" />
+<path class="fill ta1" d="M 786.7 236.4 V 102.4 Q 786.7 102.4 786.7 102.4 H 842.7 Q 842.7 102.4 842.7 102.4 V 236.4 Z" />
 </g>
 </g>
-<polyline class="line total" points="271.9,208.9 666.6,102.4" />
+<polyline class="line total" points="123.8,215.1 222.5,213.5 321.2,212.7 419.9,208.9 518.6,107.7 617.3,106.2 716,105.8 814.7,102.4" />
+<g>
+<title>2025-03-31 · Net · $4,211.58</title>
+<path class="hit-line total" d="M 123.8 215.1 L 173.2 214.3" />
+</g>
+<g>
+<title>2025-06-30 · Net · $4,261.58</title>
+<path class="hit-line total" d="M 222.5 213.5 L 173.2 214.3 M 222.5 213.5 L 271.9 213.1" />
+</g>
+<g>
+<title>2025-09-30 · Net · $4,286.58</title>
+<path class="hit-line total" d="M 321.2 212.7 L 271.9 213.1 M 321.2 212.7 L 370.6 210.8" />
+</g>
 <g>
 <title>2025-12-31 · Net · $4,404.08</title>
-<path class="hit-line total" d="M 271.9 208.9 L 469.2 155.6" />
+<path class="hit-line total" d="M 419.9 208.9 L 370.6 210.8 M 419.9 208.9 L 469.2 158.3" />
+</g>
+<g>
+<title>2026-03-31 · Net · $7,516.67</title>
+<path class="hit-line total" d="M 518.6 107.7 L 469.2 158.3 M 518.6 107.7 L 567.9 107" />
+</g>
+<g>
+<title>2026-06-30 · Net · $7,561.67</title>
+<path class="hit-line total" d="M 617.3 106.2 L 567.9 107 M 617.3 106.2 L 666.6 106" />
+</g>
+<g>
+<title>2026-09-30 · Net · $7,576.67</title>
+<path class="hit-line total" d="M 716 105.8 L 666.6 106 M 716 105.8 L 765.3 104.1" />
 </g>
 <g>
 <title>2026-12-31 · Net · $7,680.67</title>
-<path class="hit-line total" d="M 666.6 102.4 L 469.2 155.6" />
+<path class="hit-line total" d="M 814.7 102.4 L 765.3 104.1" />
 </g>
 </svg>
 <style>details.hledger-details{font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}details.hledger-details>summary{width:fit-content;margin:8px 0;padding:2px 10px;border:1px solid #e1e0d9;border-radius:6px;color:#52514e;cursor:pointer}details.hledger-details>summary:hover{background:#f3f2ee;color:#0b0b0b}details.hledger-details .report-title{display:none}</style>
@@ -258,20 +426,20 @@ td:nth-child(1) {white-space:nowrap}
 tr:nth-child(odd) td {background-color:#eee}
 </style>
 <link rel="stylesheet" href="hledger.css">
-<h3 class="report-title">Yearly Balance Sheet 2025-12-31..2026-12-31, valued at period ends</h3>
+<h3 class="report-title">Quarterly Balance Sheet 2025-03-31..2026-12-31, valued at period ends</h3>
 <table>
-<tr><th></th><th>2025-12-31</th><th>2026-12-31</th></tr>
-<tr><td colspan="3" class="account"><b>Assets</b></td></tr>
-<tr><td class="account">assets:cash</td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td></tr>
-<tr><td class="account">assets:mybank:checking</td><td align="right" class="amount"><span class="amount">$1,186.58</span></td><td align="right" class="amount"><span class="amount">$2,954.17</span></td></tr>
-<tr><td class="account">assets:brokerage</td><td align="right" class="amount"><span class="amount">$930.00</span></td><td align="right" class="amount"><span class="amount">$340.00</span></td></tr>
-<tr><td class="account">assets:pension:vanguard</td><td align="right" class="amount"><span class="amount">$2,087.50</span></td><td align="right" class="amount"><span class="amount">$4,186.50</span></td></tr>
-<tr><td class="account border-top-double"><b>Total:</b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,404.08</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,680.67</span></b></td></tr>
-<tr><td colspan="3"> </td></tr>
-<tr><td colspan="3" class="account"><b>Liabilities</b></td></tr>
-<tr><td class="account border-top-double"><b>Total:</b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td></tr>
-<tr><td colspan="3"> </td></tr>
-<tr><td class="account border-top-double"><b>Net:</b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,404.08</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,680.67</span></b></td></tr>
+<tr><th></th><th>2025-03-31</th><th>2025-06-30</th><th>2025-09-30</th><th>2025-12-31</th><th>2026-03-31</th><th>2026-06-30</th><th>2026-09-30</th><th>2026-12-31</th></tr>
+<tr><td colspan="9" class="account"><b>Assets</b></td></tr>
+<tr><td class="account">assets:cash</td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td><td align="right" class="amount"><span class="amount">$200.00</span></td></tr>
+<tr><td class="account">assets:mybank:checking</td><td align="right" class="amount"><span class="amount">$2,981.58</span></td><td align="right" class="amount"><span class="amount">$2,481.58</span></td><td align="right" class="amount"><span class="amount">$1,686.58</span></td><td align="right" class="amount"><span class="amount">$1,186.58</span></td><td align="right" class="amount"><span class="amount">$3,814.17</span></td><td align="right" class="amount"><span class="amount">$3,954.17</span></td><td align="right" class="amount"><span class="amount">$3,454.17</span></td><td align="right" class="amount"><span class="amount">$2,954.17</span></td></tr>
+<tr><td class="account">assets:brokerage</td><td align="right" class="amount"><span class="amount">$530.00</span></td><td align="right" class="amount"><span class="amount">$580.00</span></td><td align="right" class="amount"><span class="amount">$900.00</span></td><td align="right" class="amount"><span class="amount">$930.00</span></td><td align="right" class="amount"><span class="amount">$915.00</span></td><td align="right" class="amount"><span class="amount">$320.00</span></td><td align="right" class="amount"><span class="amount">$335.00</span></td><td align="right" class="amount"><span class="amount">$340.00</span></td></tr>
+<tr><td class="account">assets:pension:vanguard</td><td align="right" class="amount"><span class="amount">$500.00</span></td><td align="right" class="amount"><span class="amount">$1,000.00</span></td><td align="right" class="amount"><span class="amount">$1,500.00</span></td><td align="right" class="amount"><span class="amount">$2,087.50</span></td><td align="right" class="amount"><span class="amount">$2,587.50</span></td><td align="right" class="amount"><span class="amount">$3,087.50</span></td><td align="right" class="amount"><span class="amount">$3,587.50</span></td><td align="right" class="amount"><span class="amount">$4,186.50</span></td></tr>
+<tr><td class="account border-top-double"><b>Total:</b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,211.58</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,261.58</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,286.58</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,404.08</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,516.67</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,561.67</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,576.67</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,680.67</span></b></td></tr>
+<tr><td colspan="9"> </td></tr>
+<tr><td colspan="9" class="account"><b>Liabilities</b></td></tr>
+<tr><td class="account border-top-double"><b>Total:</b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">0</span></b></td></tr>
+<tr><td colspan="9"> </td></tr>
+<tr><td class="account border-top-double"><b>Net:</b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,211.58</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,261.58</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,286.58</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$4,404.08</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,516.67</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,561.67</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,576.67</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$7,680.67</span></b></td></tr>
 </table>
 </details>
 
@@ -555,6 +723,226 @@ tr:nth-child(odd) td {background-color:#eee}
 </details>
 
 </div></details>
+<details class="hledger-run" open=""><summary>hledger balance type:X not:expenses:taxes --yearly --depth 2 --sort-amount --cost --chart</summary><div>
+<svg xmlns="http://www.w3.org/2000/svg" class="hledger-chart" width="880" height="394" viewBox="0 0 880 394" role="img" aria-label="Balance changes in 2025-01-01..2026-12-31, converted to cost:">
+<title>Balance changes in 2025-01-01..2026-12-31, converted to cost:</title>
+<style>.hledger-chart{max-width:100%;height:auto;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px}
+.hledger-chart .title{font-size:17px;font-weight:600}
+.hledger-chart .heading{font-size:15px;font-weight:600}
+.hledger-chart .value,.hledger-chart .tick{font-variant-numeric:tabular-nums}
+.hledger-chart .vlabel{font-size:12px}
+.hledger-chart .grid,.hledger-chart .axis{stroke-width:1}
+.hledger-chart .line{fill:none;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.hledger-chart .mark{stroke-width:2.5}
+.hledger-chart .average{stroke-width:2;stroke-dasharray:5 4}
+.hledger-chart .hit,.hledger-chart .plot{fill:transparent}
+.hledger-chart .hit-line{fill:none;stroke:transparent;stroke-width:8;stroke-linecap:round}
+.hledger-chart .hatch{stroke-width:2.5}
+.hledger-chart .bg{fill:#fcfcfb}
+.hledger-chart .title{fill:#0b0b0b}
+.hledger-chart .heading{fill:#0b0b0b}
+.hledger-chart .label{fill:#52514e}
+.hledger-chart .value{fill:#52514e}
+.hledger-chart .tick{fill:#898781}
+.hledger-chart .note{fill:#898781}
+.hledger-chart .grid{stroke:#e1e0d9}
+.hledger-chart .axis{stroke:#c3c2b7}
+.hledger-chart .line.total{stroke:#0b0b0b}
+.hledger-chart .mark.total{stroke:#0b0b0b}
+.hledger-chart .average{stroke:#0b0b0b}
+.hledger-chart .clip{fill:#0b0b0b}
+.hledger-chart .hatch{stroke:#fcfcfb}
+.hledger-chart .fill.ta0{fill:#2a78d6}
+.hledger-chart .line.ta0{stroke:#2a78d6}
+.hledger-chart .fill.ta1{fill:#1d5496}
+.hledger-chart .line.ta1{stroke:#1d5496}
+.hledger-chart .fill.ta2{fill:#7faee6}
+.hledger-chart .line.ta2{stroke:#7faee6}
+.hledger-chart .fill.ta3{fill:#b4d0f1}
+.hledger-chart .line.ta3{stroke:#b4d0f1}
+.hledger-chart .fill.ta4{fill:#2466b6}
+.hledger-chart .line.ta4{stroke:#2466b6}
+.hledger-chart .fill.ta5{fill:#5593de}
+.hledger-chart .line.ta5{stroke:#5593de}
+.hledger-chart .fill.ta6{fill:#174276}
+.hledger-chart .line.ta6{stroke:#174276}
+.hledger-chart .fill.ta7{fill:#d4e4f7}
+.hledger-chart .line.ta7{stroke:#d4e4f7}
+.hledger-chart .fill.tl0{fill:#eda100}
+.hledger-chart .line.tl0{stroke:#eda100}
+.hledger-chart .fill.tl1{fill:#a67100}
+.hledger-chart .line.tl1{stroke:#a67100}
+.hledger-chart .fill.tl2{fill:#f4c766}
+.hledger-chart .line.tl2{stroke:#f4c766}
+.hledger-chart .fill.tl3{fill:#f9dea6}
+.hledger-chart .line.tl3{stroke:#f9dea6}
+.hledger-chart .fill.tl4{fill:#c98900}
+.hledger-chart .line.tl4{stroke:#c98900}
+.hledger-chart .fill.tl5{fill:#f1b433}
+.hledger-chart .line.tl5{stroke:#f1b433}
+.hledger-chart .fill.tl6{fill:#825900}
+.hledger-chart .line.tl6{stroke:#825900}
+.hledger-chart .fill.tl7{fill:#fbeccc}
+.hledger-chart .line.tl7{stroke:#fbeccc}
+.hledger-chart .fill.te0{fill:#4a3aa7}
+.hledger-chart .line.te0{stroke:#4a3aa7}
+.hledger-chart .fill.te1{fill:#342975}
+.hledger-chart .line.te1{stroke:#342975}
+.hledger-chart .fill.te2{fill:#9289ca}
+.hledger-chart .line.te2{stroke:#9289ca}
+.hledger-chart .fill.te3{fill:#c0bae0}
+.hledger-chart .line.te3{stroke:#c0bae0}
+.hledger-chart .fill.te4{fill:#3f318e}
+.hledger-chart .line.te4{stroke:#3f318e}
+.hledger-chart .fill.te5{fill:#6e61b9}
+.hledger-chart .line.te5{stroke:#6e61b9}
+.hledger-chart .fill.te6{fill:#29205c}
+.hledger-chart .line.te6{stroke:#29205c}
+.hledger-chart .fill.te7{fill:#dbd8ed}
+.hledger-chart .line.te7{stroke:#dbd8ed}
+.hledger-chart .fill.tr0{fill:#008300}
+.hledger-chart .line.tr0{stroke:#008300}
+.hledger-chart .fill.tr1{fill:#005c00}
+.hledger-chart .line.tr1{stroke:#005c00}
+.hledger-chart .fill.tr2{fill:#66b566}
+.hledger-chart .line.tr2{stroke:#66b566}
+.hledger-chart .fill.tr3{fill:#a6d4a6}
+.hledger-chart .line.tr3{stroke:#a6d4a6}
+.hledger-chart .fill.tr4{fill:#006f00}
+.hledger-chart .line.tr4{stroke:#006f00}
+.hledger-chart .fill.tr5{fill:#339c33}
+.hledger-chart .line.tr5{stroke:#339c33}
+.hledger-chart .fill.tr6{fill:#004800}
+.hledger-chart .line.tr6{stroke:#004800}
+.hledger-chart .fill.tr7{fill:#cce6cc}
+.hledger-chart .line.tr7{stroke:#cce6cc}
+.hledger-chart .fill.tx0{fill:#e34948}
+.hledger-chart .line.tx0{stroke:#e34948}
+.hledger-chart .fill.tx1{fill:#9f3332}
+.hledger-chart .line.tx1{stroke:#9f3332}
+.hledger-chart .fill.tx2{fill:#ee9291}
+.hledger-chart .line.tx2{stroke:#ee9291}
+.hledger-chart .fill.tx3{fill:#f5bfbf}
+.hledger-chart .line.tx3{stroke:#f5bfbf}
+.hledger-chart .fill.tx4{fill:#c13e3d}
+.hledger-chart .line.tx4{stroke:#c13e3d}
+.hledger-chart .fill.tx5{fill:#e96d6d}
+.hledger-chart .line.tx5{stroke:#e96d6d}
+.hledger-chart .fill.tx6{fill:#7d2828}
+.hledger-chart .line.tx6{stroke:#7d2828}
+.hledger-chart .fill.tx7{fill:#f9dbda}
+.hledger-chart .line.tx7{stroke:#f9dbda}
+.hledger-chart .fill.s0{fill:#2a78d6}
+.hledger-chart .line.s0{stroke:#2a78d6}
+.hledger-chart .fill.s1{fill:#eb6834}
+.hledger-chart .line.s1{stroke:#eb6834}
+.hledger-chart .fill.s2{fill:#1baf7a}
+.hledger-chart .line.s2{stroke:#1baf7a}
+.hledger-chart .fill.s3{fill:#eda100}
+.hledger-chart .line.s3{stroke:#eda100}
+.hledger-chart .fill.s4{fill:#e87ba4}
+.hledger-chart .line.s4{stroke:#e87ba4}
+.hledger-chart .fill.s5{fill:#008300}
+.hledger-chart .line.s5{stroke:#008300}
+.hledger-chart .fill.s6{fill:#4a3aa7}
+.hledger-chart .line.s6{stroke:#4a3aa7}
+.hledger-chart .fill.s7{fill:#e34948}
+.hledger-chart .line.s7{stroke:#e34948}
+.hledger-chart .fill.other{fill:#898781}
+.hledger-chart .line.other{stroke:#898781}
+.hledger-chart .fill.oa{fill:#6381a3}
+.hledger-chart .line.oa{stroke:#6381a3}
+.hledger-chart .fill.ol{fill:#b1914d}
+.hledger-chart .line.ol{stroke:#b1914d}
+.hledger-chart .fill.oe{fill:#706890}
+.hledger-chart .line.oe{stroke:#706890}
+.hledger-chart .fill.or{fill:#52854d}
+.hledger-chart .line.or{stroke:#52854d}
+.hledger-chart .fill.ox{fill:#ad6e6a}
+.hledger-chart .line.ox{stroke:#ad6e6a}
+.hledger-chart .fill.lone{fill:#1597b0}
+.hledger-chart .line.lone{stroke:#1597b0}
+.hledger-chart .fill.neutral{fill:#52514e}
+.hledger-chart .line.neutral{stroke:#52514e}
+.hledger-chart .vlabel.gain{fill:#008300}
+.hledger-chart .vlabel.loss{fill:#e34948}
+</style>
+<rect class="bg" width="100%" height="100%" />
+<text class="title" x="16" y="33">Balance changes in 2025-01-01..2026-12-31, converted to cost:</text>
+<rect x="16" y="58" width="12" height="12" rx="3" class="fill tx0" />
+<text class="label" x="36" y="69">expenses:food</text>
+<rect x="148.9" y="58" width="12" height="12" rx="3" class="fill tx1" />
+<text class="label" x="168.9" y="69">expenses:unknown</text>
+<line class="axis" x1="62" x2="864" y1="352" y2="352" />
+<text class="tick" x="54" y="357" text-anchor="end">0</text>
+<line class="grid" x1="62" x2="864" y1="287" y2="287" />
+<text class="tick" x="54" y="292" text-anchor="end">50</text>
+<line class="grid" x1="62" x2="864" y1="222" y2="222" />
+<text class="tick" x="54" y="227" text-anchor="end">100</text>
+<line class="grid" x1="62" x2="864" y1="157" y2="157" />
+<text class="tick" x="54" y="162" text-anchor="end">150</text>
+<line class="grid" x1="62" x2="864" y1="92" y2="92" />
+<text class="tick" x="54" y="97" text-anchor="end">$200</text>
+<text class="tick" x="262.5" y="373" text-anchor="middle">2025</text>
+<text class="tick" x="663.5" y="373" text-anchor="middle">2026</text>
+<defs>
+<clipPath id="hledger-chart-clip-4-barv_234.5_352_-257.9">
+<path d="M 234.5 352 V 97.1 Q 234.5 94.1 237.5 94.1 H 287.5 Q 290.5 94.1 290.5 97.1 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-4-barv_234.5_352_-257.9)">
+<g>
+<title>2025 · expenses:food · $152.40</title>
+<path class="fill tx0" d="M 234.5 352 V 153.9 Q 234.5 153.9 234.5 153.9 H 290.5 Q 290.5 153.9 290.5 153.9 V 352 Z" />
+</g>
+<g>
+<title>2025 · expenses:unknown · $46.02</title>
+<path class="fill tx1" d="M 234.5 151.9 V 94.1 Q 234.5 94.1 234.5 94.1 H 290.5 Q 290.5 94.1 290.5 94.1 V 151.9 Z" />
+</g>
+</g>
+<defs>
+<clipPath id="hledger-chart-clip-4-barv_635.5_352_-94.1">
+<path d="M 635.5 352 V 260.9 Q 635.5 257.9 638.5 257.9 H 688.5 Q 691.5 257.9 691.5 260.9 V 352 Z" />
+</clipPath>
+</defs>
+<g clip-path="url(#hledger-chart-clip-4-barv_635.5_352_-94.1)">
+<g>
+<title>2026 · expenses:food · $52.40</title>
+<path class="fill tx0" d="M 635.5 352 V 283.9 Q 635.5 283.9 635.5 283.9 H 691.5 Q 691.5 283.9 691.5 283.9 V 352 Z" />
+</g>
+<g>
+<title>2026 · expenses:unknown · $20.01</title>
+<path class="fill tx1" d="M 635.5 281.9 V 257.9 Q 635.5 257.9 635.5 257.9 H 691.5 Q 691.5 257.9 691.5 257.9 V 281.9 Z" />
+</g>
+</g>
+</svg>
+<style>details.hledger-details{font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}details.hledger-details>summary{width:fit-content;margin:8px 0;padding:2px 10px;border:1px solid #e1e0d9;border-radius:6px;color:#52514e;cursor:pointer}details.hledger-details>summary:hover{background:#f3f2ee;color:#0b0b0b}details.hledger-details .report-title{display:none}</style>
+<details class="hledger-details"><summary>Report details</summary>
+<style>
+table {border-collapse:collapse}
+th, td {padding-left:1em}
+th.account, td.account {padding-left:0;}
+td.date, span.amount {white-space:nowrap}
+.border-left-single {border-left:1px solid}
+.border-left-double {border-left:3px double}
+.border-right-single {border-right:1px solid}
+.border-right-double {border-right:3px double}
+.border-top-single {border-top:1px solid}
+.border-top-double {border-top:3px double}
+.border-bottom-single {border-bottom:1px solid}
+.border-bottom-double {border-bottom:3px double}
+</style>
+<link rel="stylesheet" href="hledger.css">
+<h3 class="report-title">Balance changes in 2025-01-01..2026-12-31, converted to cost:</h3>
+<table>
+<tr><th class="account border-bottom-double">account</th><th class="amount border-bottom-double">2025</th><th class="amount border-bottom-double">2026</th></tr>
+<tr><td class="account">expenses:food</td><td align="right" class="amount"><span class="amount">$152.40</span></td><td align="right" class="amount"><span class="amount">$52.40</span></td></tr>
+<tr><td class="account">expenses:unknown</td><td align="right" class="amount"><span class="amount">$46.02</span></td><td align="right" class="amount"><span class="amount">$20.01</span></td></tr>
+<tr><td class="account border-top-double"><b>Total:</b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$198.42</span></b></td><td align="right" class="amount coltotal border-top-double"><b><span class="amount">$72.41</span></b></td></tr>
+</table>
+</details>
+
+</div></details>
 <details class="hledger-run" open=""><summary>hledger holdings --chart</summary><div>
 <svg xmlns="http://www.w3.org/2000/svg" class="hledger-chart" width="880" height="162" viewBox="0 0 880 162" role="img" aria-label="Holdings on 2026-12-31">
 <title>Holdings on 2026-12-31</title>
@@ -724,11 +1112,11 @@ tr:nth-child(odd) td {background-color:#eee}
 <text class="label" x="16" y="109">assets:brokerage VTI</text>
 <text class="value vlabel gain" x="864" y="109" text-anchor="end">+15.3%</text>
 <defs>
-<clipPath id="hledger-chart-clip-4-barh_171.5_96_619.1">
+<clipPath id="hledger-chart-clip-5-barh_171.5_96_619.1">
 <path d="M 171.5 96 H 787.6 Q 790.6 96 790.6 99 V 109 Q 790.6 112 787.6 112 H 171.5 Z" />
 </clipPath>
 </defs>
-<g clip-path="url(#hledger-chart-clip-4-barh_171.5_96_619.1)">
+<g clip-path="url(#hledger-chart-clip-5-barh_171.5_96_619.1)">
 <g>
 <title>assets:brokerage VTI · Cost · $295.00 · Value $340.00 · +15.3%</title>
 <path class="fill ta0" d="M 171.5 96 H 708.7 Q 708.7 96 708.7 96 V 112 Q 708.7 112 708.7 112 H 171.5 Z" />

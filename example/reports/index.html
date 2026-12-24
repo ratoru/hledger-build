@@ -10,13 +10,6 @@
   --page: #f3f2ee; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e;
   --muted: #898781; --border: rgba(11,11,11,0.10); --hover: rgba(11,11,11,0.04);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
-    --muted: #898781; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.05);
-  }
-}
 * { box-sizing: border-box; }
 body {
   margin: 0; padding: 32px 16px 48px; background: var(--page); color: var(--ink);
@@ -45,7 +38,7 @@ li a:hover, li a:focus-visible { background: var(--hover); }
 <section class="card">
   <h2>All years</h2>
   <ul>
-    <li><a href="overview.html"><span>Overview</span><span class="note">net worth, income, holdings</span></a></li>
+    <li><a href="overview.html"><span>Overview</span><span class="note">net worth, income, spending, holdings</span></a></li>
     <li><a href="metrics.html"><span>Metrics</span><span class="note">savings rate, net worth, runway per year</span></a></li>
   </ul>
 </section>

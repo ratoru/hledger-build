@@ -22,8 +22,9 @@ age = 25
 #   doesn't work here), and --value=then values holdings at each date's price.
 [reports.overview]
 sections = [
-  ["balancesheet", "--yearly", "--market", "--infer-market-prices", "--chart=net"],
+  ["balancesheet", "--quarterly", "--market", "--infer-market-prices", "--chart=net"],
   ["incomestatement", "--yearly", "--cost", "--chart=net"],
+  ["balance", "type:X", "not:expenses:taxes", "--yearly", "--depth", "2", "--sort-amount", "--cost", "--chart"],
   ["holdings", "--chart"],
   ["roi", "--investment", "acct:assets:pension", "--pnl", "acct:equity:unrealized_pnl", "-Y"],
   ["roi", "--investment", "acct:assets:brokerage", "--pnl", "acct:revenue:gains", "--value=then", "-Y"],
