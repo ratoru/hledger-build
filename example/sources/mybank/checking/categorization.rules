@@ -1,7 +1,6 @@
 # categorization.rules – assigns accounts to this source's transactions.
-# main.rules includes this file last. Add rules by hand, with
-# 'hledger-build categorize', or with an AI agent; 'hledger-build unknown'
-# lists the transactions that still need one.
+# main.rules includes this file last. 'hledger-build unknown'
+# lists the transactions that still need a rule.
 #
 # Each if rule's pattern is a case-insensitive regex (POSIX extended, plus
 # word boundaries \b \B \< \>), matched against the whole CSV record: its

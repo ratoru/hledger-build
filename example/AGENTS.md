@@ -58,8 +58,6 @@ the `merge` rule (search the manual for `^   merge`), so it needs no script.
 | `hledger -f main.journal descriptions` | Every distinct description, eg to find ones that need cleaning. |
 | `hledger -f main.journal <command>` | Any hledger report, eg `balance`, `register`, `incomestatement`. Add `-O csv` or `-O json` for machine-readable output. |
 
-`hledger-build categorize` is an interactive (fzf) tool for humans; don't use it.
-
 The hledger manual for the installed version is available offline. With any
 topic, `hledger help manual` prints the whole manual, so search it with grep:
 

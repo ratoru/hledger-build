@@ -72,9 +72,8 @@ Commit when you're happy. The rules are plain text, so they keep working
 without the agent: next month, most new transactions are categorized as soon
 as you run `hledger-build`, and the agent only needs to handle new payees.
 
-You can also categorize without an agent, using the interactive
-`hledger-build categorize`, or by editing `categorization.rules` while
-`hledger-build unknown` shows what's left.
+You can also categorize without an agent, by editing `categorization.rules`
+while `hledger-build unknown` shows what's left.
 
 ## Clean up descriptions
 

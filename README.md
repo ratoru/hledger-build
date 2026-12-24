@@ -63,8 +63,8 @@ hledger-build unknown
 Then ask a coding agent (Claude Code, Codex, ...) in the project directory to
 "categorize my uncategorized transactions". See
 [Use AI with your finances](<./docs/guides/Use AI to interact with your finances.md>).
-If you'd rather do it yourself, `hledger-build categorize` is an interactive
-alternative (needs [fzf](https://github.com/junegunn/fzf)).
+If you'd rather do it yourself, add rules to the files that
+`hledger-build unknown` names.
 
 Upgrading hledger or `hledger-build` rebuilds everything automatically.
 

@@ -57,7 +57,7 @@ func runCheck(ctx context.Context) error {
 
 // warnUnknownExpenses prints a yellow warning, with a count per year, if the
 // main journal contains expenses:unknown postings, suggesting
-// 'hledger-build categorize'.
+// 'hledger-build unknown'.
 func warnUnknownExpenses(ctx context.Context, cfg *config.Config) {
 	cmd := exec.CommandContext(ctx, cfg.HledgerBinary,
 		"-n", "-f", cfg.MainJournal, "register", "expenses:unknown", "-O", "csv")
@@ -95,7 +95,7 @@ func warnUnknownExpenses(ctx context.Context, cfg *config.Config) {
 	}
 	_, _ = color.New(color.FgYellow, color.Bold).Printf(
 		"\nWarning: expenses:unknown postings found in: %s\n", strings.Join(parts, ", "))
-	fmt.Println("Run 'hledger-build unknown' to list them, or 'hledger-build categorize' to assign them interactively.")
+	fmt.Println("Run 'hledger-build unknown' to list them and the rules files to categorize them in.")
 }
 
 // runHledgerCheck runs `hledger -n -f MAIN --strict check [CHECKS...]`.

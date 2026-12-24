@@ -32,8 +32,6 @@ when you're ready.
 | `hledger-build check`                 | Validate `main.journal` with `--strict` and report uncategorized transactions       |
 | `hledger-build status`                | Show what would be rebuilt without executing                                        |
 | `hledger-build unknown`               | List uncategorized transactions with their CSV records (`--json` for scripts/agents) |
-| `hledger-build categorize`            | Interactive fzf workflow to write categorization rules                              |
-| `hledger-build consolidate <rules>`   | Merge if-blocks with identical assignments in a rules file                          |
 | `hledger-build metrics [--year Y]`    | Print the financial metrics per year, or per month of one year                      |
 | `hledger-build clean`                 | Remove all generated files and reset the build cache                                |
 
@@ -46,7 +44,7 @@ my-ledger/
 ├── hledger-build.toml          # config (everything is optional / has defaults)
 ├── AGENTS.md                   # instructions for AI coding agents
 ├── main.journal                # the one hledger entry point — YOU maintain this file
-├── accounts.journal            # account declarations (used by `categorize` for account completion)
+├── accounts.journal            # account declarations (`check` rejects any others)
 ├── commodities.journal         # commodity format declarations
 │
 ├── prices/                     # market prices, eg from `hledger get --prices` (optional)
@@ -223,7 +221,7 @@ if GROCERY|SUPERMARKET
 Keep `main.rules` about reading the CSV (fields, dates, the account, the
 `expenses:unknown` default), and put the rules that assign accounts in
 `categorization.rules` next to it. `main.rules` includes it last, so its rules
-win. `init` and `add source` set this up, and `categorize` writes there too.
+win. `init` and `add source` set this up.
 
 `hledger-build unknown` lists the transactions no rule matches yet. For each
 one it shows the CSV record as hledger's patterns see it (values joined by
@@ -295,8 +293,7 @@ The `lots:` tag turns on lot tracking for that commodity; see
 
 `accounts.journal` declares every account you use with an `account` directive.
 It is optional for hledger itself but required for `hledger-build check` (which
-uses `--strict`) and `hledger-build categorize` (which reads it to populate the
-account picker). Add a line whenever you introduce a new account:
+uses `--strict`). Add a line whenever you introduce a new account:
 
 ```ledger
 ; accounts.journal
@@ -539,8 +536,7 @@ silently do nothing.
 4. **Categorize and clean** unknowns: ask an AI agent (see
    [Use AI with your finances](<./guides/Use AI to interact with your finances.md>)),
    or write rules in `categorization.rules` yourself (`hledger-build unknown`
-   lists what's left; `hledger-build categorize` is an interactive fzf
-   helper). Use `--source=name` to work on one source at a time when you have
+   lists what's left). Use `--source=name` to work on one source at a time when you have
    several.
 5. **Run again** to apply the new rules.
 6. **Check** with `hledger-build check` to validate everything with

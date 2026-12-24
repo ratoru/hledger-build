@@ -466,7 +466,7 @@ linters:
       - path: '(cmd/|internal/runner/runner\.go)'
         linters: [forbidigo]
       # gochecknoglobals: Cobra flag vars, color package vars, and package-level replacers are idiomatic globals.
-      - path: '(cmd/hledger-build/root\.go|cmd/hledger-build/categorize\.go|internal/runner/runner\.go)'
+      - path: '(cmd/hledger-build/root\.go|internal/runner/runner\.go)'
         linters: [gochecknoglobals]
       # goconst: repeated display strings (em-dash, "hledger") are not worth extracting.
       - path: '(cmd/hledger-build/metrics\.go|internal/passes/pass1\.go)'

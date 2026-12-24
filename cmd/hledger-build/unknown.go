@@ -35,8 +35,8 @@ const unknownQuery = "unknown"
 // from, so a rule can be written to match it.
 type unknownTxn struct {
 	Source string `json:"source"`
-	// Rules is the rules file hledger used for this CSV; CategorizeIn is the
-	// categorization.rules next to it, where new rules go.
+	// Rules is the rules file hledger used for this CSV; CategorizeIn is where
+	// new rules go: the categorization.rules next to it, or else Rules itself.
 	Rules        string `json:"rules,omitempty"`
 	CategorizeIn string `json:"categorize_in,omitempty"`
 	// File and Line locate the CSV record (or, for sources converted by a
@@ -60,8 +60,8 @@ func newUnknownCmd() *cobra.Command {
 		Short: "List uncategorized transactions, with the CSV records they came from",
 		Long: `Lists every transaction that posts to an "unknown" account (eg
 expenses:unknown), grouped by source. For each one it shows the CSV record
-as hledger's rules see it, where it came from, and which categorization.rules
-file a rule for it belongs in.
+as hledger's rules see it, where it came from, and which rules file a rule for
+it belongs in.
 
 It converts the CSV files with the current rules, so rule edits show up
 immediately, without rebuilding. Sources whose CSV files haven't been
@@ -194,7 +194,11 @@ func unknownFromStep(ctx context.Context, cfg *config.Config, step runner.Step, 
 			continue // a custom conversion: the location is a journal entry
 		}
 		t.Rules = rules
-		t.CategorizeIn = filepath.ToSlash(filepath.Join(filepath.Dir(rules), "categorization.rules"))
+		t.CategorizeIn = rules
+		categorization := filepath.ToSlash(filepath.Join(filepath.Dir(rules), "categorization.rules"))
+		if _, err := os.Stat(filepath.Join(cfg.ProjectRoot, categorization)); err == nil {
+			t.CategorizeIn = categorization
+		}
 		if _, ok := lines[t.File]; !ok {
 			lines[t.File], _ = readLines(filepath.Join(cfg.ProjectRoot, t.File))
 		}
