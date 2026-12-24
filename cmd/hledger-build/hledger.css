@@ -1,0 +1,18 @@
+/* hledger's HTML reports link this file. hledger-build writes it only when it
+   is missing, so edit it freely (or empty it to get hledger's plain style).
+
+   Keep table headers and account names in view while scrolling. A dashboard
+   section scrolls inside its own box once it is taller than the window, so
+   the header has a box to stick to. */
+details.hledger-run>div{max-height:85vh;overflow:auto;padding-top:0}
+details.hledger-run>div>:first-child{margin-top:8px} /* the top padding, moved off the header's way */
+table{border-collapse:separate;border-spacing:0}
+tr:first-child>th{position:sticky;top:0;z-index:1;background:#fcfcfb}
+tr>:first-child{position:sticky;left:0;background:#fcfcfb}
+/* Hide what scrolls under the account column in the box's left padding. */
+details.hledger-run tr>:first-child{box-shadow:-20px 0 #fcfcfb}
+tr:nth-child(odd)>td:first-child{background:#eee}
+tr:first-child>th:first-child{z-index:2}
+/* A section heading (eg Revenues) spans the row: keep its text in view instead. */
+td[colspan]{position:static}
+td[colspan]>b{position:sticky;left:0}

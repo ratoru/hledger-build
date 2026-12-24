@@ -155,6 +155,9 @@ func runReportPass(ctx context.Context, cfg *config.Config, mf *manifest.Manifes
 	if opts.DryRun {
 		return nil
 	}
+	if err := writeDefaultStylesheet(cfg); err != nil {
+		return err
+	}
 	return writeReportsIndex(cfg, pass2Steps)
 }
 

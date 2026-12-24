@@ -346,8 +346,11 @@ Open **`reports/index.html`** in your browser: it links everything below.
 
 The dashboards are made by hledger itself: each is one `hledger run -O html`
 command, whose sections are hledger reports drawn with `--chart`. Click a
-section's "Report details" to see the table behind a chart. To restyle them,
-put a `hledger.css` file in `reports/` (`hledger-build clean` leaves it alone).
+section's "Report details" to see the table behind a chart. Every hledger HTML
+report links `reports/hledger.css`; hledger-build writes a default one, which
+keeps table headers and account names in view while you scroll, only when the
+file is missing. Edit it to restyle the reports, or empty it for hledger's plain
+style (`hledger-build clean` leaves it alone).
 
 A few defaults are worth knowing about:
 

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"cmp"
 	_ "embed"
+	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +20,9 @@ import (
 
 //go:embed index.html.tmpl
 var indexTemplateText string
+
+//go:embed hledger.css
+var defaultStylesheet []byte
 
 type indexLink struct{ Name, Href, Note string }
 
@@ -104,6 +109,27 @@ func writeReportsIndex(cfg *config.Config, steps []runner.Step) error {
 	}
 	_, err = runner.WriteFileChanged(filepath.Join(reportsDir, "index.html"), buf.Bytes())
 	return err
+}
+
+// writeDefaultStylesheet writes reports/hledger.css, which every HTML report
+// of hledger links, unless it exists: it is the user's to change.
+func writeDefaultStylesheet(cfg *config.Config) error {
+	reportsDir := filepath.Join(cfg.ProjectRoot, cfg.Directories.Reports)
+	if err := os.MkdirAll(reportsDir, 0o755); err != nil {
+		return fmt.Errorf("creating reports dir: %w", err)
+	}
+	f, err := os.OpenFile(filepath.Join(reportsDir, "hledger.css"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("writing hledger.css: %w", err)
+	}
+	if _, err := f.Write(defaultStylesheet); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("writing hledger.css: %w", err)
+	}
+	return f.Close()
 }
 
 // countTransactions describes how many transactions a journal printed by
