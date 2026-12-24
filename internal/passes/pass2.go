@@ -153,8 +153,8 @@ func generatedJournalHint(cfg *config.Config, err error) string {
 	for _, cr := range cfg.CustomReports {
 		out := resolveCustomOutput(cfg.Directories.Reports, cr.Output)
 		if strings.Contains(err.Error(), filepath.FromSlash(out)+":") {
-			return fmt.Sprintf("\n%s is made by custom report %q. Fix it by hand, or empty it "+
-				"(eg ': > %s') and run 'hledger-build --force' to regenerate it.", out, cr.Name, out)
+			return fmt.Sprintf("\n%s is made by custom report %q. Empty it (eg ': > %s') "+
+				"and run 'hledger-build' to generate it again.", out, cr.Name, out)
 		}
 	}
 	return ""

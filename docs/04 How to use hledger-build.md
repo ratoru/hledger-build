@@ -544,8 +544,8 @@ silently do nothing.
 7. **Commit** everything — raw exports, rules, journals, reports — to version
    control.
 
-To start fresh if something goes wrong, run `hledger-build clean` followed by
-`hledger-build run --force`. Use `hledger-build status` beforehand to see what the next
+Generated files that were edited by hand are noticed and generated again. To
+start completely fresh, run `hledger-build clean`, then `hledger-build`. Use `hledger-build status` beforehand to see what the next
 build would do without running it.
 
 ## FAQ and Tips

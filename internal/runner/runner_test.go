@@ -153,8 +153,8 @@ func TestRunSteps_Caching(t *testing.T) {
 	}
 
 	// Verify manifest recorded the hash.
-	hash, ok := mf.Get(out)
-	if !ok || hash == "" {
+	entry, ok := mf.Get(out)
+	if !ok || entry.Inputs == "" || entry.Output == "" {
 		t.Fatal("manifest not updated after first run")
 	}
 
@@ -181,6 +181,43 @@ func TestRunSteps_Caching(t *testing.T) {
 	}
 }
 
+// TestWriteFileChanged_Empty: empty output still creates the file, as for a
+// statement without transactions, whose journal the main journal includes.
+func TestWriteFileChanged_Empty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.journal")
+	for _, want := range []bool{true, false} {
+		if wrote, err := WriteFileChanged(path, nil); err != nil || wrote != want {
+			t.Fatalf("WriteFileChanged = %v, %v; want %v", wrote, err, want)
+		}
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestRunSteps_ModifiedOutput: an output edited after it was built is built
+// again, though its inputs are the same.
+func TestRunSteps_ModifiedOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh not available on windows")
+	}
+	out := filepath.Join(t.TempDir(), "out.txt")
+	tiers := [][]Step{{echoStep("out", out, "v1", nil)}}
+	mf := newManifest()
+	for range 2 {
+		if err := RunSteps(context.Background(), tiers, mf, quietOpts()); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(out)
+		if !strings.Contains(string(data), "v1") {
+			t.Fatalf("output = %q, want it generated", data)
+		}
+		if err := os.WriteFile(out, []byte("edited"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestRunSteps_ForceRebuilds(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sh not available on windows")
@@ -193,7 +230,7 @@ func TestRunSteps_ForceRebuilds(t *testing.T) {
 	mf := newManifest()
 
 	// Seed manifest with a "stale" hash so cache would normally hit.
-	mf.Set(out, "fakehash")
+	mf.Set(out, manifest.Entry{Inputs: "fakehash"})
 	// Create the output so the stat guard passes.
 	_ = os.WriteFile(out, []byte("stale"), 0o644)
 

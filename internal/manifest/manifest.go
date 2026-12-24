@@ -1,6 +1,6 @@
 // Package manifest provides a thread-safe content-hash cache stored as JSON.
-// The manifest records the hash of each successfully-built target so that
-// unchanged targets can be skipped on subsequent runs.
+// The manifest records what each successfully-built target was built from, and
+// its content, so that unchanged targets can be skipped on subsequent runs.
 package manifest
 
 import (
@@ -12,12 +12,18 @@ import (
 	"sync"
 )
 
-const currentVersion = 1
+const currentVersion = 2
+
+// Entry records how a target was last built.
+type Entry struct {
+	Inputs string `json:"inputs"` // hash of everything it was built from
+	Output string `json:"output"` // hash of the file that was written
+}
 
 // Manifest holds the persisted build cache.
 type Manifest struct {
-	Version int               `json:"version"`
-	Targets map[string]string `json:"targets"`
+	Version int              `json:"version"`
+	Targets map[string]Entry `json:"targets"`
 
 	mu sync.RWMutex
 }
@@ -43,24 +49,24 @@ func Load(path string) (*Manifest, error) {
 		return empty(), nil
 	}
 	if m.Targets == nil {
-		m.Targets = make(map[string]string)
+		m.Targets = make(map[string]Entry)
 	}
 	return &m, nil
 }
 
-// Get returns the stored hash for target and whether it was present.
-func (m *Manifest) Get(target string) (string, bool) {
+// Get returns the stored entry for target and whether it was present.
+func (m *Manifest) Get(target string) (Entry, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	h, ok := m.Targets[target]
-	return h, ok
+	e, ok := m.Targets[target]
+	return e, ok
 }
 
-// Set stores hash for target. It is safe to call concurrently.
-func (m *Manifest) Set(target, hash string) {
+// Set stores the entry for target. It is safe to call concurrently.
+func (m *Manifest) Set(target string, e Entry) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.Targets[target] = hash
+	m.Targets[target] = e
 }
 
 // Save writes the manifest to path atomically (write to a temp file, then
@@ -68,8 +74,8 @@ func (m *Manifest) Set(target, hash string) {
 func (m *Manifest) Save(path string) error {
 	m.mu.RLock()
 	data, err := json.MarshalIndent(&struct {
-		Version int               `json:"version"`
-		Targets map[string]string `json:"targets"`
+		Version int              `json:"version"`
+		Targets map[string]Entry `json:"targets"`
 	}{
 		Version: currentVersion,
 		Targets: m.Targets,
@@ -109,6 +115,6 @@ func (m *Manifest) Save(path string) error {
 func empty() *Manifest {
 	return &Manifest{
 		Version: currentVersion,
-		Targets: make(map[string]string),
+		Targets: make(map[string]Entry),
 	}
 }

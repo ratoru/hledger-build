@@ -165,25 +165,59 @@ func RunSteps(ctx context.Context, tiers [][]Step, mf *manifest.Manifest, opts R
 	return nil
 }
 
-// executeStep runs a single step, skipping it when the cached hash matches.
+// CacheState says whether a step's output on disk can be used as it is.
+type CacheState int
+
+// The states of a step's output.
+const (
+	Stale    CacheState = iota // not built yet, missing, or its inputs changed
+	Modified                   // built from the same inputs, but edited since
+	Fresh                      // up to date
+)
+
+// CheckCache compares a step's input hash (from ComputeHash) and its output
+// file with what the manifest recorded when it was last built. Checking the
+// output's content too means that an edited generated file is noticed.
+func CheckCache(step Step, hash string, mf *manifest.Manifest) (CacheState, error) {
+	entry, ok := mf.Get(step.Output)
+	if !ok || entry.Inputs != hash {
+		return Stale, nil
+	}
+	if _, err := os.Stat(step.Output); err != nil {
+		return Stale, nil //nolint:nilerr // an unreadable output needs building
+	}
+	output, err := hashFile(step.Output)
+	if err != nil {
+		return Stale, fmt.Errorf("hashing output: %w", err)
+	}
+	if output != entry.Output {
+		return Modified, nil
+	}
+	return Fresh, nil
+}
+
+// executeStep runs a single step, skipping it when its output is up to date.
 func executeStep(ctx context.Context, step Step, mf *manifest.Manifest, opts RunOpts, cachedCount *atomic.Int64) error {
 	hash, err := ComputeHash(step, opts.Toolchain)
 	if err != nil {
 		return fmt.Errorf("%s: compute hash: %w", step.ID, err)
 	}
 
-	// Cache check: skip if hash matches AND output file exists on disk.
-	if !opts.Force { //nolint:nestif // three-level cache check (force/hash/stat) with verbose variants; complexity is inherent
-		if cached, ok := mf.Get(step.Output); ok && cached == hash {
-			if _, statErr := os.Stat(step.Output); statErr == nil {
-				if opts.Verbose && !opts.Quiet {
-					_, _ = clrSkip.Printf("⏭  %s\n", step.Output)
-				} else if !opts.Quiet {
-					cachedCount.Add(1)
-				}
-				return nil
-			}
+	state, err := CheckCache(step, hash, mf)
+	if err != nil {
+		return fmt.Errorf("%s: %w", step.ID, err)
+	}
+	if state == Fresh && !opts.Force {
+		if opts.Verbose && !opts.Quiet {
+			_, _ = clrSkip.Printf("⏭  %s\n", step.Output)
+		} else if !opts.Quiet {
+			cachedCount.Add(1)
 		}
+		return nil
+	}
+	if state == Modified && !opts.Quiet {
+		_, _ = clrWarn.Fprintf(os.Stderr, "warning: %s was modified after it was built, and is generated again: "+
+			"edit what it is generated from instead\n", step.Output)
 	}
 
 	if opts.DryRun {
@@ -243,7 +277,11 @@ func executeStep(ctx context.Context, step Step, mf *manifest.Manifest, opts Run
 	}
 
 	// Record success in the manifest.
-	mf.Set(step.Output, hash)
+	outputHash, err := hashFile(step.Output)
+	if err != nil {
+		return fmt.Errorf("%s: hashing output: %w", step.ID, err)
+	}
+	mf.Set(step.Output, manifest.Entry{Inputs: hash, Output: outputHash})
 
 	if !opts.Quiet {
 		_, _ = clrSuccess.Printf("✓")
@@ -270,7 +308,8 @@ func WriteFileChanged(path string, data []byte) (bool, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return false, fmt.Errorf("read existing %q: %w", path, err)
 	}
-	if bytes.Equal(existing, data) {
+	// A missing file is written even if data is empty: other files may include it.
+	if err == nil && bytes.Equal(existing, data) {
 		return false, nil
 	}
 

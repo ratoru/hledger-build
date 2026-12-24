@@ -28,8 +28,8 @@ func TestRoundtrip(t *testing.T) {
 	path := filepath.Join(dir, "manifest.json")
 
 	m := empty()
-	m.Set("reports/2024-balance-sheet.txt", "aabbcc")
-	m.Set("sources/lloyds/journal/2024/stmt1.journal", "ddeeff")
+	m.Set("reports/2024-balance-sheet.txt", Entry{Inputs: "aabbcc"})
+	m.Set("sources/lloyds/journal/2024/stmt1.journal", Entry{Inputs: "ddeeff"})
 
 	if err := m.Save(path); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -44,8 +44,8 @@ func TestRoundtrip(t *testing.T) {
 		"reports/2024-balance-sheet.txt":            "aabbcc",
 		"sources/lloyds/journal/2024/stmt1.journal": "ddeeff",
 	} {
-		if got, ok := loaded.Get(target); !ok || got != wantHash {
-			t.Errorf("Get(%q) = %q, %v; want %q, true", target, got, ok, wantHash)
+		if got, ok := loaded.Get(target); !ok || got.Inputs != wantHash {
+			t.Errorf("Get(%q) = %q, %v; want %q, true", target, got.Inputs, ok, wantHash)
 		}
 	}
 }
@@ -109,7 +109,7 @@ func TestConcurrency(t *testing.T) {
 		go func(n int) {
 			defer wg.Done()
 			key := filepath.Join("reports", string(rune('a'+n%26))+".txt")
-			m.Set(key, "hash")
+			m.Set(key, Entry{Inputs: "hash"})
 			m.Get(key)
 		}(i)
 	}
@@ -123,7 +123,7 @@ func TestAtomicSave(t *testing.T) {
 	path := filepath.Join(dir, "nested", "subdir", "manifest.json")
 
 	m := empty()
-	m.Set("a.txt", "hash1")
+	m.Set("a.txt", Entry{Inputs: "hash1"})
 
 	if err := m.Save(path); err != nil {
 		t.Fatalf("Save: %v", err)
