@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/fatih/color"
@@ -97,6 +98,9 @@ func runPipeline(ctx context.Context, mode passMode) error {
 			return err
 		}
 	}
+	if err := warnInputs(cfg, pass1Steps); err != nil {
+		return err
+	}
 
 	if mode == passAll || mode == passReport {
 		if err := runReportPass(ctx, cfg, mf, opts); err != nil {
@@ -106,6 +110,36 @@ func runPipeline(ctx context.Context, mode passMode) error {
 	}
 
 	return mf.Save(mfPath)
+}
+
+// warnInputs prints warnings about bank files that are ignored, or that
+// overlap: neither is an error to hledger, but both make the figures wrong.
+func warnInputs(cfg *config.Config, pass1Steps []runner.Step) error {
+	if cfg.Quiet {
+		return nil
+	}
+	warnings, err := inputWarnings(cfg, pass1Steps)
+	if err != nil {
+		return err
+	}
+	for _, msg := range warnings {
+		_, _ = color.New(color.FgYellow).Fprintf(os.Stderr, "warning: %s\n", msg)
+	}
+	return nil
+}
+
+// inputWarnings describes the bank files that are ignored or overlap. The
+// list is empty, not nil, if there are none.
+func inputWarnings(cfg *config.Config, pass1Steps []runner.Step) ([]string, error) {
+	skipped, err := passes.SkippedInputs(cfg)
+	if err != nil {
+		return nil, err
+	}
+	overlaps, err := passes.OverlappingInputs(cfg, pass1Steps)
+	if err != nil {
+		return nil, err
+	}
+	return append(append([]string{}, skipped...), overlaps...), nil
 }
 
 // runReportPass generates and runs the Pass 2 steps, then writes the reports

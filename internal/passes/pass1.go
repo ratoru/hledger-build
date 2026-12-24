@@ -29,7 +29,8 @@ const (
 //
 // preprocess runs only if the source directory has a preprocess script.
 // convert is hledger with the source's main.rules, or the source's convert
-// script if it has one. Without a convert script only *.csv files are read;
+// script if it has one. Without a convert script only .csv, .tsv and .ssv files
+// are read;
 // with one, every file in raw/{year}/ except hidden ones.
 func GeneratePass1Steps(ctx context.Context, cfg *config.Config) ([]runner.Step, error) {
 	if cfg.FirstYear == 0 && cfg.CurrentYear == 0 {
@@ -79,6 +80,7 @@ func sourceSteps(
 		if err != nil {
 			return nil, err
 		}
+		byBase := map[string]string{} // lower case, as file systems may ignore case
 		for _, name := range inputs {
 			input := src.dir + "/" + cfg.Directories.Raw + "/" + yearStr + "/" + name
 			if src.preprocess != "" {
@@ -87,6 +89,18 @@ func sourceSteps(
 				input = cleaned
 			}
 			base := strings.TrimSuffix(name, filepath.Ext(name))
+			if other, ok := byBase[strings.ToLower(base)]; ok {
+				return nil, fmt.Errorf(
+					"%s and %s in %s/%s/%s would both be converted to %s.journal: rename one of them",
+					other,
+					name,
+					src.dir,
+					cfg.Directories.Raw,
+					yearStr,
+					base,
+				)
+			}
+			byBase[strings.ToLower(base)] = name
 			output := src.dir + "/" + cfg.Directories.Journal + "/" + yearStr + "/" + base + ".journal"
 			if src.convert != "" {
 				steps = append(steps, scriptStep(src, src.convert, input, output, true))
@@ -103,7 +117,7 @@ func sourceSteps(
 }
 
 // rawInputs lists the input file names in a raw/{year} directory, sorted:
-// *.csv files, or with anyType every file except hidden ones. A missing
+// those hledger can read, or with anyType every file except hidden ones. A missing
 // directory has none.
 func rawInputs(dir string, anyType bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
@@ -119,7 +133,7 @@ func rawInputs(dir string, anyType bool) ([]string, error) {
 		if e.IsDir() || strings.HasPrefix(name, ".") {
 			continue
 		}
-		if anyType || strings.EqualFold(filepath.Ext(name), ".csv") {
+		if anyType || isDataFile(name) {
 			names = append(names, name)
 		}
 	}
@@ -147,8 +161,8 @@ func scriptStep(src source, script, input, output string, isJournal bool) runner
 
 // hledgerConvertStep converts a CSV file with hledger:
 // `hledger -n [-f commodities.journal] -f INPUT [--rules RULES] print`.
-// The rules are the file's own BASE.csv.rules if the source has one, or else
-// the source's main.rules. The rules files hledger reads (with their
+// The rules are the file's own FILE.csv.rules if the source directory has one,
+// or else the source's main.rules, or else INPUT.rules, next to the file. The rules files hledger reads (with their
 // includes) are dependencies. -n stops a hledger.conf file from changing the
 // output; commodities.journal, if present, gives the output its number
 // formats.
@@ -156,9 +170,12 @@ func hledgerConvertStep(
 	ctx context.Context, cfg *config.Config, src source, input, output string, rulesDeps map[string][]string,
 ) (runner.Step, error) {
 	rules := config.MainRulesFile(cfg.ProjectRoot, cfg.Directories, src.name)
-	base := strings.TrimSuffix(filepath.Base(input), filepath.Ext(input))
-	if perFile := src.dir + "/" + base + ".csv.rules"; fileExists(cfg.ProjectRoot, perFile) {
+	ext := filepath.Ext(input)
+	base := strings.TrimSuffix(filepath.Base(input), ext)
+	if perFile := src.dir + "/" + base + strings.ToLower(ext) + ".rules"; fileExists(cfg.ProjectRoot, perFile) {
 		rules = perFile
+	} else if rules == "" && fileExists(cfg.ProjectRoot, input+".rules") {
+		rules = input + ".rules"
 	}
 
 	deps := []string{input}

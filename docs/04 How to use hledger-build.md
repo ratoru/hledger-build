@@ -96,7 +96,14 @@ Key conventions:
   `main.rules` starting in the source directory and walking up toward `sources/`.
   The deepest (most specific) `main.rules` found is passed to hledger. For a
   per-file override, place `<csvname>.csv.rules` in the source directory; it takes
-  precedence over `main.rules` for that specific CSV only.
+  precedence over `main.rules` for that specific CSV only. Without either,
+  `<csvname>.csv.rules` next to the CSV is used.
+- **Nothing is dropped silently**: a data file outside `raw/{year}/` gives a
+  warning, and two files that would become the same journal (`t.csv` and
+  `t.tsv`) are an error.
+- **Overlapping statements give a warning**: if two files of a source contain
+  identical transactions, their statements probably cover some of the same days,
+  and those are counted twice. Export periods that don't overlap.
 
 ## The ingest pipeline
 
@@ -147,7 +154,7 @@ transformation — place a script named `convert` in the source directory, and
 hledger-build uses it instead of hledger. Like `preprocess`, it receives the
 input file path as `$1`, runs from the source directory as the working
 directory, and writes journal content to stdout. Without a `convert` script
-only `*.csv` files in `raw/` are read; with one, every file is (except hidden
+only `.csv`, `.tsv` and `.ssv` files in `raw/` are read; with one, every file is (except hidden
 ones, like `.DS_Store`), so it can read PDFs, JSON or anything else:
 
 ```sh
@@ -181,10 +188,8 @@ To share rules across sources, use hledger's `include` directive inside
 include ../shared.rules
 ```
 
-However, hledger-build only **tracks changes** to files named `main.rules` at
-each directory level, and to files they include directly. If you name the
-shared file `main.rules` at a parent level (e.g. `sources/main.rules`),
-hledger-build will detect edits to it and rebuild automatically.
+hledger-build tracks every rules file that is included this way, so editing one
+reconverts the sources that use it.
 
 If a single CSV needs different rules, place a `<csvname>.csv.rules` file
 alongside `main.rules` — it overrides `main.rules` for that file only.

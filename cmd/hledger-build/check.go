@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ratoru/hledger-build/internal/config"
+	"github.com/ratoru/hledger-build/internal/passes"
 )
 
 func newCheckCmd() *cobra.Command {
@@ -22,8 +23,9 @@ func newCheckCmd() *cobra.Command {
 		Use:   "check",
 		Short: "Validate the main journal with --strict",
 		Long: `Runs 'hledger --strict check' on the main journal to catch undeclared
-accounts/commodities, balance assertion failures and lot errors, then warns
-about any transactions still in expenses:unknown.
+accounts/commodities, balance assertion failures and lot errors. Then it
+warns about bank files that are ignored or overlap, and about transactions
+still in expenses:unknown; warnings don't change the exit code.
 
 Set checks in hledger-build.toml to run more of hledger's checks, eg
 checks = ["ordereddates", "recentassertions"]. An entry can also be an
@@ -50,6 +52,13 @@ func runCheck(ctx context.Context) error {
 	}
 	if !flagQuiet {
 		_, _ = color.New(color.FgGreen, color.Bold).Println("\nAll checks passed.")
+	}
+	pass1Steps, err := passes.GeneratePass1Steps(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("generating ingest steps: %w", err)
+	}
+	if err := warnInputs(cfg, pass1Steps); err != nil {
+		return err
 	}
 	warnUnknownExpenses(ctx, cfg)
 	return nil
