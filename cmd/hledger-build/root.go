@@ -74,6 +74,7 @@ Running without a subcommand is equivalent to 'hledger-build run'.`,
 	root.AddCommand(newCleanCmd())
 	root.AddCommand(newStatusCmd())
 	root.AddCommand(newCheckCmd())
+	root.AddCommand(newCoverageCmd())
 	root.AddCommand(newUnknownCmd())
 	root.AddCommand(newMetricsCmd())
 

@@ -29,7 +29,8 @@ when you're ready.
 | `hledger-build init`                  | Scaffold a new project                                                              |
 | `hledger-build add year <YEAR>`       | Create the directories for a new year                                               |
 | `hledger-build add source <name>`     | Scaffold a new data source with `raw/`, `main.rules` and `categorization.rules`     |
-| `hledger-build check`                 | Validate `main.journal` with `--strict` and report uncategorized transactions       |
+| `hledger-build check`                 | Validate `main.journal` with `--strict`; warn about skipped, overlapping or uncategorized data |
+| `hledger-build coverage`              | Show the dates each source covers, gaps, and price ages (`--json` for scripts/agents) |
 | `hledger-build status`                | Show what would be rebuilt without executing                                        |
 | `hledger-build unknown`               | List uncategorized transactions with their CSV records (`--json` for scripts/agents) |
 | `hledger-build metrics [--year Y]`    | Print the financial metrics per year, or per month of one year                      |
@@ -535,7 +536,8 @@ silently do nothing.
 1. **Export** your bank statement as CSV and drop it into
    `sources/{source}/raw/{year}/`.
 2. **Run** `hledger-build`. The ingest pipeline imports the CSV; reports are
-   regenerated automatically.
+   regenerated automatically. `hledger-build coverage` shows whether a statement
+   is still missing.
 3. **Review** the year dashboard's uncategorized section, or
    `reports/{year}-unknown.journal`.
 4. **Categorize and clean** unknowns: ask an AI agent (see

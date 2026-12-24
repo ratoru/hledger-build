@@ -79,6 +79,7 @@ hledger -f main.journal get --prices
 ```
 
 Run it again whenever you want newer prices; only new dates are added.
+`hledger-build coverage` shows how old the latest ones are.
 
 ---
 
