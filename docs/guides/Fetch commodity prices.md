@@ -54,9 +54,13 @@ Download hledger's script into `prices/` and make it executable:
 ```bash
 mkdir -p prices
 curl -fsSL -o prices/getprices \
-  https://raw.githubusercontent.com/simonmichael/hledger/main/bin/getprices
+  https://raw.githubusercontent.com/hledgerorg/hledger/2.0.2/hledger/embeddedfiles/file-layouts/default/prices/getprices
 chmod +x prices/getprices
 ```
+
+If you already have a `getprices` script from hledger 2.0, 2.0.1 or a 1.99
+preview, replace it with this one: the old script could run shell commands
+contained in a commodity symbol, and upgrading hledger doesn't update your copy.
 
 It knows which pricehist source to use for currencies, cryptocurrencies and
 stock tickers. Edit it to change sources, or to skip commodities you don't

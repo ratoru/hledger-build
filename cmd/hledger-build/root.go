@@ -153,9 +153,10 @@ func runOpts(cfg *config.Config) runner.RunOpts {
 // ── hledger version check ──────────────────────────────────────────────────────
 
 // minHledgerVersion is the oldest hledger that has everything hledger-build
-// relies on: lot tracking, charts, and 'run' writing HTML. The 1.99.x previews
-// are refused: their holdings and chart output differs from 2.0's.
-var minHledgerVersion = [3]int{2, 0, 0}
+// relies on: lot tracking, charts, and 'run' writing HTML. 2.0 is refused
+// because it could misread large lot costs, giving wrong gains; before 2.0.2,
+// 'hledger get' didn't warn about unsafe getprices scripts.
+var minHledgerVersion = [3]int{2, 0, 2}
 
 // checkHledgerVersion runs `binary --version` and returns an error if the
 // reported version is too old.
@@ -165,7 +166,7 @@ func checkHledgerVersion(ctx context.Context, binary string) error {
 }
 
 // hledgerVersion runs `binary --version`, checks that it is new enough, and
-// returns its version line, eg "hledger 2.0, mac-aarch64".
+// returns its version line, eg "hledger 2.0.2, mac-aarch64".
 func hledgerVersion(ctx context.Context, binary string) (string, error) {
 	out, err := exec.CommandContext(ctx, binary, "--version").Output()
 	if err != nil {

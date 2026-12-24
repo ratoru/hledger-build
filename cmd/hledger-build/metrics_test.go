@@ -445,8 +445,10 @@ func TestMinHledgerVersion(t *testing.T) {
 		{[3]int{1, 52, 4}, false},
 		{[3]int{1, 99, 5}, false},
 		{[3]int{1, 99, 6}, false},
-		{[3]int{2, 0, 0}, true},
-		{[3]int{2, 0, 1}, true},
+		{[3]int{2, 0, 0}, false},
+		{[3]int{2, 0, 1}, false},
+		{[3]int{2, 0, 2}, true},
+		{[3]int{2, 1, 0}, true},
 	} {
 		if got := slices.Compare(tc.v[:], minHledgerVersion[:]) >= 0; got != tc.ok {
 			t.Errorf("%v accepted = %v, want %v", tc.v, got, tc.ok)

@@ -9,7 +9,7 @@ on:
 env:
   # The hledger release the tests and the example's committed reports use.
   # Bump it (and regenerate example/) when moving to a newer hledger.
-  HLEDGER_VERSION: "2.0"
+  HLEDGER_VERSION: "2.0.2"
 
 jobs:
   test:
@@ -28,7 +28,7 @@ jobs:
       - name: Install hledger
         run: |
           mkdir -p "$RUNNER_TEMP/hledger"
-          curl -fsSL "https://github.com/simonmichael/hledger/releases/download/${HLEDGER_VERSION}/hledger-linux-x64.tar.gz" \
+          curl -fsSL "https://github.com/hledgerorg/hledger/releases/download/${HLEDGER_VERSION}/hledger-linux-x64.tar.gz" \
             | tar xz -C "$RUNNER_TEMP/hledger"
           echo "$RUNNER_TEMP/hledger" >> "$GITHUB_PATH"
 
@@ -70,7 +70,7 @@ jobs:
       - name: Install hledger
         run: |
           mkdir -p "$RUNNER_TEMP/hledger"
-          curl -fsSL "https://github.com/simonmichael/hledger/releases/download/${HLEDGER_VERSION}/hledger-linux-x64.tar.gz" \
+          curl -fsSL "https://github.com/hledgerorg/hledger/releases/download/${HLEDGER_VERSION}/hledger-linux-x64.tar.gz" \
             | tar xz -C "$RUNNER_TEMP/hledger"
           echo "$RUNNER_TEMP/hledger" >> "$GITHUB_PATH"
 

@@ -6,7 +6,7 @@ reproducibly. Every output is cached by a content hash; re-running only
 rebuilds what actually changed. Upgrading hledger or `hledger-build` rebuilds
 everything.
 
-It needs **hledger 2.0** or later.
+It needs **hledger 2.0.2** or later.
 
 ## Quick start
 

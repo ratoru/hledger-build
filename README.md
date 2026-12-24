@@ -45,7 +45,7 @@ This requires Go 1.27+ and places the binary in `~/go/bin/`. Make sure that dire
 
 ## Quick Start
 
-First, install [hledger 2](https://hledger.org/install.html) (2.0 or later).
+First, install [hledger 2](https://hledger.org/install.html) (2.0.2 or later).
 
 Then, run
 
