@@ -15,13 +15,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/ratoru/hledger-build/internal/config"
 )
@@ -195,7 +193,6 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 	}
 
 	baseArgs := []string{
-		"-n", "-f", opts.File,
 		"balance", interval,
 		"-e", fmt.Sprintf("%d-01-01", last+1),
 		"-O", "csv", "--layout=tidy", "-N", "--depth", "1",
@@ -240,37 +237,8 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 		queries["deductions"] = slices.Concat([]string{"type:X"}, flowArgs, excl)
 	}
 
-	results := make(map[string]tidyAmounts, len(queries))
-	var mu sync.Mutex
-	g, gctx := errgroup.WithContext(ctx)
-	for name, q := range queries {
-		g.Go(func() error {
-			args := slices.Concat(baseArgs, q)
-			out, err := exec.CommandContext(gctx, cfg.HledgerBinary, args...).Output()
-			if err != nil {
-				return fmt.Errorf("hledger %s: %w%s", strings.Join(args, " "), err, exitStderr(err))
-			}
-			data, err := parseTidyCSV(string(out))
-			if err != nil {
-				return fmt.Errorf("parsing %s: %w", name, err)
-			}
-			mu.Lock()
-			results[name] = data
-			mu.Unlock()
-			return nil
-		})
-	}
-	var txns dateSpan
-	g.Go(func() error {
-		args := []string{"-n", "-f", opts.File, "stats"}
-		out, err := exec.CommandContext(gctx, cfg.HledgerBinary, args...).Output()
-		if err != nil {
-			return fmt.Errorf("hledger %s: %w%s", strings.Join(args, " "), err, exitStderr(err))
-		}
-		txns = parseTxnSpan(string(out))
-		return nil
-	})
-	if err := g.Wait(); err != nil {
+	results, txns, err := runMetricsQueries(ctx, cfg.HledgerBinary, opts.File, baseArgs, queries)
+	if err != nil {
 		return err
 	}
 
@@ -291,6 +259,51 @@ func runMetrics(ctx context.Context, opts metricsOptions, changed func(flag stri
 		return renderMetricsJSON(w, rep)
 	}
 	return renderMetricsText(w, rep)
+}
+
+// outputMarker starts a line, printed between the outputs of a 'hledger run',
+// that names the query whose output follows.
+const outputMarker = "@@hledger-build "
+
+// runMetricsQueries runs every balance query, and stats for the transactions'
+// dates, in a single 'hledger run', so that the journal is only read once.
+func runMetricsQueries(
+	ctx context.Context, hledger, file string, baseArgs []string, queries map[string][]string,
+) (map[string]tidyAmounts, dateSpan, error) {
+	const stats = "stats"
+	args := []string{"-n", "-f", file, "run"}
+	for _, name := range slices.Sorted(maps.Keys(queries)) {
+		args = slices.Concat(args, []string{"--", "echo", outputMarker + name, "--"}, baseArgs, queries[name])
+	}
+	args = append(args, "--", "echo", outputMarker+stats, "--", stats)
+
+	out, err := exec.CommandContext(ctx, hledger, args...).Output()
+	if err != nil {
+		return nil, dateSpan{}, fmt.Errorf("hledger %s: %w%s", strings.Join(args, " "), err, exitStderr(err))
+	}
+	outputs := splitMarked(string(out))
+	results := make(map[string]tidyAmounts, len(queries))
+	for name := range queries {
+		text, ok := outputs[name]
+		if !ok {
+			return nil, dateSpan{}, fmt.Errorf("'hledger run' printed no output for %s", name)
+		}
+		if results[name], err = parseTidyCSV(text); err != nil {
+			return nil, dateSpan{}, fmt.Errorf("parsing %s: %w", name, err)
+		}
+	}
+	return results, parseTxnSpan(outputs[stats]), nil
+}
+
+// splitMarked splits the output of a 'hledger run' at its marker lines, into
+// the text following each, by name.
+func splitMarked(out string) map[string]string {
+	outputs := map[string]string{}
+	for part := range strings.SplitSeq("\n"+out, "\n"+outputMarker) {
+		name, text, _ := strings.Cut(part, "\n")
+		outputs[strings.TrimSpace(name)] = text
+	}
+	return outputs
 }
 
 // metricsLinksFor says which other report pages the HTML page can link to.

@@ -437,6 +437,18 @@ func TestParseHledgerVersion(t *testing.T) {
 	}
 }
 
+// TestSplitMarked: each command's output in a 'hledger run' is found by the
+// marker before it, also when it is empty.
+func TestSplitMarked(t *testing.T) {
+	out := outputMarker + "a\n\"x\"\n\"y\"\n" + outputMarker + "empty\n" + outputMarker + "b\nz\n"
+	got := splitMarked(out)
+	for name, want := range map[string]string{"a": "\"x\"\n\"y\"", "empty": "", "b": "z\n"} {
+		if text, ok := got[name]; !ok || text != want {
+			t.Errorf("%s = %q, %v; want %q", name, text, ok, want)
+		}
+	}
+}
+
 func TestMinHledgerVersion(t *testing.T) {
 	for _, tc := range []struct {
 		v  [3]int
